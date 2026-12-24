@@ -1,0 +1,14 @@
+# Clip-Archiv – Hinweise für Claude
+
+## Dieses Tool
+- IndexedDB `redgifs-archiv` (Stores `videos`, `meta`), localStorage nur `clipArchiv.ui`.
+- Sync: Ordner `redgifs-archiv/`, `shards: 16` (nie ändern), `collections: v (array), lists (map)`. `SYNC.changed()` steckt in `write()`.
+- Neue Felder eines Videos müssen in `clean()` ergänzt werden, sonst gehen sie bei Sync und Backup verloren. `siteData()` = nur Angaben von RedGifs.
+- Wiedergabe nur über das offizielle Embed `redgifs.com/ifr/<id>`. Direkte Video-Adressen sind signiert und laufen ab, deshalb nicht speichern. Das Embed ist fremder Ursprung: Ende/Ton/Pause sind nicht auslesbar, „Auto“ rechnet mit der Videolänge.
+- `seen` wird gesammelt beim Schließen des Players gespeichert, nicht pro Video (sonst zu viele Sync-Uploads).
+- Suche: `api()` → Browserskript (Positivliste `ALLOWED`) oder direktes `fetch`. Treffer liegen in `D.items` und sind erst nach dem Übernehmen im Archiv; `cur()` im Player kann eine Vorschau sein.
+- Nach `apply` immer über `byId.get(id)` arbeiten, nie alte Objekte festhalten.
+- Userscript: Übergabe über GM-Speicher (`outbox`) und `postMessage` (`rga: hello/ping/deliver/ack/api/apires`). Bei Änderungen `@version` und `VERSION` erhöhen.
+
+## Gemeinsame Regeln
+Siehe `CLAUDE.md` und `README.md` im Repo `startseite`: kein `localStorage.clear()`, keine fremden Datenbanken beschreiben, keine eigenen Token-Felder, `sync-v1.js` nicht kopieren, Speicherfehler sichtbar melden, JSON-Export/Import erhalten, Safe-Area beibehalten. Direkte Pushes auf `main` sind erlaubt.

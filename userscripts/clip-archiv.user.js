@@ -1,0 +1,132 @@
+// ==UserScript==
+// @name         Clip-Archiv für RedGifs
+// @namespace    https://thevizce.github.io/
+// @version      1.0
+// @description  Merkt Videos auf redgifs.com vor und übergibt sie ans eigene Clip-Archiv. Liest nur, ändert nichts am Konto.
+// @author       TheVizce
+// @match        https://www.redgifs.com/*
+// @match        https://thevizce.github.io/redgifs-archiv/*
+// @exclude      https://www.redgifs.com/ifr/*
+// @grant        GM_getValue
+// @grant        GM_setValue
+// @grant        GM_addValueChangeListener
+// @grant        GM_xmlhttpRequest
+// @grant        unsafeWindow
+// @connect      api.redgifs.com
+// @run-at       document-start
+// @noframes
+// @homepageURL  https://github.com/TheVizce/redgifs-archiv
+// @updateURL    https://raw.githubusercontent.com/TheVizce/redgifs-archiv/main/userscripts/clip-archiv.user.js
+// @downloadURL  https://raw.githubusercontent.com/TheVizce/redgifs-archiv/main/userscripts/clip-archiv.user.js
+// ==/UserScript==
+
+(function () {
+  'use strict';
+  const VERSION = '1.0', BOX = 'outbox';
+  // Nur diese lesenden Endpunkte werden für das Archiv abgefragt
+  const ALLOWED = /^https:\/\/api\.redgifs\.com\/v2\/(auth\/temporary|gifs\/search|gifs\/[a-z0-9]+|gifs|users\/[\w.%-]+\/search|search\/suggest)(\?|$)/;
+  const box = () => { const b = GM_getValue(BOX, {}); return b && typeof b === 'object' ? b : {}; };
+
+  /* RedGifs-Datensatz → Felder des Archivs (keine Video-Adressen, die laufen ab) */
+  function pack(g) {
+    if (!g || typeof g !== 'object' || typeof g.id !== 'string' || !g.urls || g.type === 2) return null;
+    return { id: g.id.toLowerCase(), user: g.userName || '', tags: Array.isArray(g.tags) ? g.tags : [], dur: g.duration || 0, w: g.width || 0, h: g.height || 0,
+      created: g.createDate || 0, audio: typeof g.hasAudio === 'boolean' ? g.hasAudio : undefined, thumb: g.urls.thumbnail || g.urls.poster || '' };
+  }
+
+  if (location.hostname === 'thevizce.github.io') return archiveSide();
+  siteSide();
+
+  /* ---------- Im Archiv: Vorgemerktes übergeben, Suche weiterleiten ---------- */
+  function archiveSide() {
+    const send = m => window.postMessage(m, location.origin);
+    const deliver = () => { const items = Object.values(box()); if (items.length) send({ rga: 'deliver', items }); };
+    window.addEventListener('message', e => {
+      const d = e.data;
+      if (e.origin !== location.origin || !d || typeof d !== 'object') return;
+      if (d.rga === 'ping') { send({ rga: 'hello', v: VERSION }); deliver(); }
+      if (d.rga === 'ack' && Array.isArray(d.ids)) { const b = box(); d.ids.forEach(i => delete b[i]); GM_setValue(BOX, b); }
+      if (d.rga === 'api') {
+        const reply = m => send(Object.assign({ rga: 'apires', id: d.id }, m));
+        if (typeof d.url !== 'string' || !ALLOWED.test(d.url)) return reply({ error: 'Anfrage nicht erlaubt' });
+        GM_xmlhttpRequest({
+          method: 'GET', url: d.url, anonymous: true, timeout: 20000,
+          headers: Object.assign({ Accept: 'application/json' }, typeof d.token === 'string' && d.token ? { Authorization: 'Bearer ' + d.token } : {}),
+          onload: r => { let j = null; try { j = JSON.parse(r.responseText); } catch (e) {} reply({ status: r.status, j }); },
+          onerror: () => reply({ error: 'RedGifs nicht erreichbar' }), ontimeout: () => reply({ error: 'RedGifs antwortet nicht' })
+        });
+      }
+    });
+    if (typeof GM_addValueChangeListener === 'function') GM_addValueChangeListener(BOX, (n, a, b, remote) => { if (remote) deliver(); });
+    send({ rga: 'hello', v: VERSION });
+  }
+  /* ---------- Auf RedGifs: mitlesen, was die Seite ohnehin lädt ---------- */
+  function siteSide() {
+    const known = new Map();        // id → Daten
+    let page = new Map(), path = location.pathname + location.search, scrolling = false;
+    const see = g => { const p = pack(g); if (p) { known.set(p.id, p); page.set(p.id, Date.now()); } };
+    const take = j => { if (!j || typeof j !== 'object') return; if (Array.isArray(j.gifs)) j.gifs.forEach(see); if (j.gif) see(j.gif); };
+    const isApi = u => /^https:\/\/api\.redgifs\.com\//.test(String(u));
+    const W = typeof unsafeWindow === 'undefined' ? window : unsafeWindow;
+    try {
+      const f0 = W.fetch;
+      W.fetch = function (...a) {
+        const p = f0.apply(this, a);
+        try { const u = a[0] && a[0].url ? a[0].url : a[0]; if (isApi(u)) p.then(r => r.clone().json()).then(take).catch(() => {}); } catch (e) {}
+        return p;
+      };
+      const X = W.XMLHttpRequest.prototype, o0 = X.open;
+      X.open = function (m, u) {
+        if (isApi(u)) this.addEventListener('load', () => { try { take(this.responseType === 'json' ? this.response : JSON.parse(this.responseText)); } catch (e) {} });
+        return o0.apply(this, arguments);
+      };
+    } catch (e) { console.warn('Clip-Archiv: Mitlesen nicht möglich, nutze nur Links', e); }
+
+    const watchId = () => { const m = location.pathname.match(/^\/watch\/([a-z0-9]+)/i); return m ? m[1].toLowerCase() : null; };
+    function pageIds() {
+      const ids = new Set(page.keys());
+      document.querySelectorAll('a[href*="/watch/"]').forEach(a => { const m = a.getAttribute('href').match(/\/watch\/([a-z0-9]+)/i); if (m) ids.add(m[1].toLowerCase()); });
+      return [...ids];
+    }
+    function put(ids) { const b = box(); let n = 0; ids.forEach(id => { if (!b[id]) n++; b[id] = known.get(id) || b[id] || { id }; }); GM_setValue(BOX, b); say(n ? n + ' vorgemerkt' : 'Schon vorgemerkt'); }
+
+    let root, msgT;
+    const el = s => root.querySelector(s);
+    function say(t) { el('#m').textContent = t; clearTimeout(msgT); msgT = setTimeout(() => { el('#m').textContent = ''; }, 3500); draw(); }
+    function draw() {
+      const w = watchId(), n = Object.keys(box()).length;
+      el('#one').hidden = !w; el('#one').textContent = w && box()[w] ? 'Dieses Video ✓' : 'Dieses Video vormerken';
+      el('#all').hidden = el('#scr').hidden = !!w; el('#all').textContent = 'Alle geladenen vormerken (' + pageIds().length + ')';
+      el('#scr').textContent = scrolling ? 'Scrollen anhalten' : 'Bis zum Ende scrollen';
+      el('#go').textContent = 'Archiv öffnen (' + n + ' vorgemerkt)'; el('#t').textContent = 'Archiv' + (n ? ' ' + n : '');
+    }
+    async function autoScroll() {
+      if (scrolling) { scrolling = false; return draw(); }
+      scrolling = true; draw(); const start = path; let same = 0, last = 0;
+      while (scrolling && same < 5 && path === start && page.size < 3000) {
+        window.scrollTo(0, document.documentElement.scrollHeight); await new Promise(r => setTimeout(r, 1500));
+        const n = pageIds().length; same = n === last ? same + 1 : 0; last = n; draw();
+      }
+      scrolling = false; say(pageIds().length + ' geladen');
+    }
+    function build() {
+      const host = document.createElement('div');
+      host.style.cssText = 'position:fixed;z-index:2147483000;right:12px;bottom:calc(76px + env(safe-area-inset-bottom,0px))';
+      root = host.attachShadow({ mode: 'open' });
+      root.innerHTML = '<style>:host{all:initial}*{box-sizing:border-box}[hidden]{display:none!important}button{font:600 13px/1.2 system-ui,sans-serif;color:#e6edef;background:#20282c;border:1px solid #2c373c;border-radius:8px;padding:9px 12px;cursor:pointer;text-align:left}button:hover{border-color:#2dd4bf}#t{background:#2dd4bf;color:#04201c;border-radius:99px;float:right}#p{display:grid;gap:6px;background:#181e21;border:1px solid #2c373c;border-radius:12px;padding:10px;margin-bottom:8px;width:240px}#m{font:12px system-ui,sans-serif;color:#2dd4bf;min-height:15px}</style><div id="p" hidden><button id="one"></button><button id="all"></button><button id="scr"></button><button id="go"></button><div id="m" role="status"></div></div><button id="t">Archiv</button>';
+      (document.body || document.documentElement).appendChild(host);
+      el('#t').onclick = () => { el('#p').hidden = !el('#p').hidden; draw(); };
+      el('#one').onclick = () => put([watchId()]); el('#all').onclick = () => put(pageIds()); el('#scr').onclick = autoScroll;
+      el('#go').onclick = () => window.open('https://thevizce.github.io/redgifs-archiv/', '_blank', 'noopener');
+      draw();
+      setInterval(() => {
+        const now = location.pathname + location.search;
+        // Neue Unterseite: nur behalten, was gerade eben (für sie) geladen wurde
+        if (now !== path) { path = now; const t = Date.now() - 2500; page = new Map([...page].filter(([, at]) => at > t)); }
+        if (!host.isConnected) (document.body || document.documentElement).appendChild(host);
+        draw();
+      }, 800);
+    }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', build); else build();
+  }
+})();

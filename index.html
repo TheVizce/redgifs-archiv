@@ -1,0 +1,704 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<title>Clip-Archiv</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="theme-color" content="#101416">
+<style>
+:root{--bg:#101416;--panel:#181e21;--panel2:#20282c;--line:#2c373c;--text:#e6edef;--muted:#93a3a9;--accent:#2dd4bf;--ink:#04201c;--bad:#ff6b6b;--gold:#f5c542;--head:calc(56px + env(safe-area-inset-top,0px))}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-text-size-adjust:100%}
+body.lock{overflow:hidden}
+[hidden]{display:none!important}
+button,select,input,textarea{font:inherit;color:inherit}
+button{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:7px 12px;cursor:pointer;white-space:nowrap}
+button:hover{border-color:#4d5f66}
+button:disabled{opacity:.45;cursor:default}
+button.on{border-color:var(--accent);color:var(--accent)}
+button.primary{background:var(--accent);border-color:var(--accent);color:var(--ink);font-weight:650}
+button.danger{color:var(--bad)}
+input,select,textarea{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:7px 10px;min-width:0}
+input[type=checkbox]{accent-color:var(--accent);width:17px;height:17px;margin:0;flex:none}
+:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+a{color:var(--accent)}
+.muted{color:var(--muted)}
+header{position:sticky;top:0;z-index:20;display:flex;gap:8px;align-items:center;height:var(--head);padding:env(safe-area-inset-top,0px) max(14px,env(safe-area-inset-right,0px)) 0 max(14px,env(safe-area-inset-left,0px));background:var(--bg);border-bottom:1px solid var(--line)}
+.brand{font-weight:750;display:flex;gap:8px;align-items:center;white-space:nowrap}
+.brand img{width:26px;height:26px}
+#q{flex:1;max-width:520px}
+body.discmode #q,body.discmode #navbtn{display:none!important}
+body.discmode header .sp{display:block!important}
+.sp{flex:1}
+#layout{display:grid;grid-template-columns:260px minmax(0,1fr)}
+aside{border-right:1px solid var(--line);padding:14px 14px 70px;position:sticky;top:var(--head);height:calc(100vh - var(--head));overflow:auto;background:var(--bg)}
+aside h3{font-size:12px;color:var(--muted);font-weight:600;margin:18px 0 6px;display:flex;justify-content:space-between;align-items:center}
+aside h3 button{padding:1px 8px;font-size:12px}
+aside select,aside .find{width:100%;margin-bottom:6px}
+.f{display:flex;gap:8px;width:100%;background:none;border:1px solid transparent;border-radius:7px;padding:5px 8px;text-align:left}
+.f span:first-child{flex:1;overflow:hidden;text-overflow:ellipsis}
+.f .n{color:var(--muted);font-variant-numeric:tabular-nums}
+.f.on{background:rgba(45,212,191,.13);color:var(--accent)}
+.f.not{background:rgba(255,107,107,.12);color:var(--bad);text-decoration:line-through}
+#navbtn,#shade{display:none}
+main{padding:12px 14px 80px;min-width:0}
+#bar,.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+#bar{margin-bottom:12px}
+.chip{border-radius:99px;padding:3px 10px;font-size:13px;white-space:normal;text-align:left}
+#bulk{position:sticky;top:calc(var(--head) + 6px);z-index:15;background:#12312f;border:1px solid var(--accent);border-radius:10px;padding:8px;margin-bottom:12px}
+#grid,.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:12px}
+.card{position:relative;min-width:0}
+.th{position:relative;display:block;width:100%;aspect-ratio:3/4;padding:0;border-radius:10px;overflow:hidden;background:var(--panel2);white-space:normal}
+.th img{width:100%;height:100%;object-fit:cover;display:block}
+.th .ph{position:absolute;inset:0;display:grid;place-items:center;padding:12px;color:var(--muted);font-size:13px;word-break:break-word;text-align:center}
+.th .b{position:absolute;bottom:6px;right:6px;background:rgba(0,0,0,.72);border-radius:5px;padding:1px 6px;font-size:12px}
+.card.sel .th{outline:3px solid var(--accent)}
+.card.gone .th{opacity:.45}
+.star{position:absolute;top:4px;right:4px;width:36px;height:36px;padding:0;background:rgba(0,0,0,.55);border:0;font-size:17px;border-radius:50%}
+.star.on{color:var(--gold)}
+.meta{display:flex;gap:6px;align-items:center;margin-top:5px;font-size:13px}
+.meta b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+.meta button{padding:0 9px;height:28px}
+.sub{font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.empty{max-width:560px;margin:8vh auto;line-height:1.6}
+.empty h2{margin:0 0 8px}
+dialog{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:14px;padding:18px;width:min(640px,calc(100vw - 20px));max-height:calc(100dvh - 40px);overflow:auto}
+dialog::backdrop{background:rgba(0,0,0,.65)}
+dialog h2{margin:0 0 12px;font-size:18px}
+dialog h4{margin:16px 0 6px;font-size:13px;color:var(--muted)}
+dialog textarea{width:100%;resize:vertical}
+.foot{margin-top:18px;justify-content:flex-end}
+.pick{display:grid;gap:6px;max-height:38vh;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:8px}
+.pick label{display:flex;gap:10px;align-items:center}
+.pick img{width:42px;height:56px;object-fit:cover;border-radius:5px;background:var(--panel2);flex:none}
+.pick div{min-width:0}
+.pick .old{opacity:.6}
+.menu{display:grid;gap:8px}
+.menu button{text-align:left;white-space:normal}
+#player{position:fixed;inset:0;z-index:2147483100;background:#000;display:grid;grid-template-columns:minmax(0,1fr) 320px;grid-template-rows:minmax(0,1fr) auto;padding-top:env(safe-area-inset-top,0px)}
+#stage{position:relative;min-height:0;background:#000}
+#stage iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+#info{background:var(--panel);border-left:1px solid var(--line);padding:14px;overflow:auto;grid-row:1/3;grid-column:2;padding-bottom:calc(14px + env(safe-area-inset-bottom,0px))}
+#info h2{margin:0;font-size:17px;word-break:break-word}
+#info h4{margin:16px 0 6px;font-size:13px;color:var(--muted)}
+#info input[type=text],#info textarea{width:100%}
+#ctl{grid-column:1;background:var(--panel);border-top:1px solid var(--line);padding:8px 10px calc(8px + env(safe-area-inset-bottom,0px));display:flex;gap:6px;align-items:center;position:relative}
+#ctl button{min-height:40px}
+#prog{position:absolute;left:0;top:-3px;height:3px;background:var(--accent);width:0}
+#pos{font-variant-numeric:tabular-nums;color:var(--muted);white-space:nowrap}
+#player.noinfo{grid-template-columns:minmax(0,1fr)}
+#player.noinfo #info{display:none}
+.stars button{border:0;background:none;padding:2px 3px;font-size:24px;line-height:1.2;color:#51636a}
+.stars button.on{color:var(--gold)}
+#toast{position:fixed;z-index:2147483200;left:50%;bottom:calc(60px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:#e6edef;color:#101416;border-radius:9px;padding:9px 14px;max-width:calc(100vw - 30px)}
+#toast.err{background:var(--bad)}
+.tabs{display:flex;gap:4px;margin-bottom:12px;border-bottom:1px solid var(--line)}
+.tabs button{background:none;border:0;border-bottom:2px solid transparent;border-radius:0;padding:8px 10px;color:var(--muted)}
+.tabs button.on{color:var(--text);border-color:var(--accent);font-weight:600}
+#layout.disc{grid-template-columns:minmax(0,1fr)}
+#layout.disc aside,#layout.disc .arch{display:none!important}
+#df input{flex:1 1 200px;max-width:420px}
+#dh{margin:14px 0 12px}
+#dh h2{margin:0;font-size:18px}
+#dsel{position:sticky;top:calc(var(--head) + 6px);z-index:15;background:#12312f;border:1px solid var(--accent);border-radius:10px;padding:8px;margin-bottom:12px}
+.tick{position:absolute;top:4px;left:4px;width:38px;height:38px;padding:0;border-radius:50%;background:rgba(0,0,0,.6);border:2px solid rgba(255,255,255,.65);color:transparent;font-weight:700}
+.tick.on{background:var(--accent);border-color:var(--accent);color:var(--ink)}
+.meta .who{flex:1;background:none;border:0;padding:0;height:auto;text-align:left;font-weight:600;overflow:hidden;text-overflow:ellipsis}
+.meta .who:hover{color:var(--accent)}
+@media(max-width:860px){
+ input,select,textarea{font-size:16px}
+ #layout{display:block}
+ #navbtn{display:block}
+ aside{position:fixed;z-index:40;left:0;top:0;height:100dvh;width:min(310px,86vw);transform:translateX(-105%);visibility:hidden;transition:transform .18s,visibility .18s;padding-top:calc(14px + env(safe-area-inset-top,0px))}
+ body.nav aside{transform:none;visibility:visible}
+ body.nav #shade{display:block;position:fixed;inset:0;z-index:39;background:rgba(0,0,0,.6)}
+ .brand span,.lbl,header .sp{display:none}
+ #grid,.grid{grid-template-columns:repeat(auto-fill,minmax(145px,1fr));gap:10px}
+ #player{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto auto}
+ #ctl{grid-row:2;gap:5px;padding-left:6px;padding-right:6px}
+ #ctl button{padding:7px 10px}
+ #info{grid-column:1;grid-row:3;border-left:0;border-top:1px solid var(--line);max-height:45dvh}
+}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header>
+ <button id="navbtn" aria-label="Filter öffnen">☰</button>
+ <div class="brand"><img src="icon.svg" alt=""><span>Clip-Archiv</span></div>
+ <input id="q" type="search" placeholder="Creator, Tag, Notiz …" aria-label="Suchen">
+ <div class="sp"></div>
+ <button id="add" class="primary" aria-label="Videos hinzufügen">＋<span class="lbl"> Hinzufügen</span></button>
+ <button id="more" aria-label="Menü">⋯</button>
+</header>
+<div id="layout">
+ <aside id="side" aria-label="Filter"></aside><div id="shade"></div>
+ <main><div class="tabs"><button data-tab="arch" class="on">Mein Archiv</button><button data-tab="disc">RedGifs durchsuchen</button></div>
+  <div class="arch"><div id="bar"></div><div id="bulk" class="row" hidden></div><div id="grid"></div><div id="end"></div></div>
+  <section id="disc" hidden>
+   <form id="df" class="row"><select id="dk" aria-label="Suchen nach"><option value="tag">Thema</option><option value="user">Creator</option></select><input id="dq" type="search" list="ds" autocomplete="off" autocapitalize="off" aria-label="Suchbegriff"><datalist id="ds"></datalist><select id="do" aria-label="Reihenfolge"></select><button class="primary">Suchen</button></form>
+   <div id="dh"></div><div id="dsel" class="row" hidden></div><div id="dg" class="grid"></div><p style="text-align:center"><button id="dm" hidden>Mehr laden</button></p>
+  </section></main>
+</div>
+<div id="player" hidden>
+ <div id="stage"></div>
+ <div id="ctl"><div id="prog"></div>
+  <button data-p="close" aria-label="Player schließen">✕</button>
+  <button data-p="prev" aria-label="Vorheriges">◀</button>
+  <button data-p="next" aria-label="Nächstes">▶</button>
+  <span id="pos"></span><span class="sp"></span>
+  <button data-p="fav" aria-label="Favorit">☆</button>
+  <button data-p="auto" title="Automatisch weiter" aria-label="Automatisch weiter">Auto</button>
+  <button data-p="info" title="Infos und Tags" aria-label="Infos und Tags">Info</button>
+ </div>
+ <div id="info"></div>
+</div>
+<dialog id="dlg"></dialog>
+<div id="toast" role="status" hidden></div>
+<script src="/startseite/sync-v1.js"></script>
+<script>
+'use strict';
+/* ---------- Grundlagen ---------- */
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uniq = a => [...new Set(a)];
+const splitTags = s => uniq(String(s || '').split(/[,;\n]/).map(x => x.trim()).filter(Boolean));
+const cmp = new Intl.Collator('de', {sensitivity:'base', numeric:true}).compare;
+const byId = new Map();          // id → Video
+let lists = {};                  // Listen-ID → {name}
+let SYNC = null, DBH = null, bridge = 0;
+const UI = Object.assign({sort:'added', auto:false, loops:1, secs:20, info:innerWidth > 860}, readUI());
+function readUI(){ try { return JSON.parse(localStorage.getItem('clipArchiv.ui')) || {}; } catch { return {}; } }
+function saveUI(){ try { localStorage.setItem('clipArchiv.ui', JSON.stringify(UI)); } catch { toast('Ansichtseinstellung konnte nicht gespeichert werden (Speicher voll).', true); } }
+let toastT;
+function toast(t, err){ const e = $('#toast'); e.textContent = t; e.className = err ? 'err' : ''; e.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => e.hidden = true, err ? 9000 : 3000); }
+
+/* ---------- Speicher: IndexedDB "redgifs-archiv" ---------- */
+function openDB(){
+  return new Promise((res, rej) => {
+    const r = indexedDB.open('redgifs-archiv', 1);
+    r.onupgradeneeded = () => { r.result.createObjectStore('videos', {keyPath:'id'}); r.result.createObjectStore('meta'); };
+    r.onsuccess = () => { r.result.onversionchange = () => r.result.close(); res(r.result); };
+    r.onerror = () => rej(r.error); r.onblocked = () => rej(new Error('Datenbank in anderem Tab blockiert'));
+  });
+}
+function write(fn){
+  return new Promise(res => {
+    try {
+      const t = DBH.transaction(['videos','meta'], 'readwrite');
+      t.oncomplete = () => { SYNC && SYNC.changed(); res(true); };
+      t.onerror = t.onabort = () => { toast('Speichern fehlgeschlagen: ' + (t.error?.message || 'unbekannt') + '. Bitte ein Backup exportieren.', true); res(false); };
+      fn(t.objectStore('videos'), t.objectStore('meta'));
+    } catch (e) { toast('Speichern fehlgeschlagen: ' + e.message, true); res(false); }
+  });
+}
+const save = (...vs) => write(s => vs.forEach(v => s.put(v)));
+const saveLists = () => write((s, m) => m.put(lists, 'lists'));
+const readAll = () => new Promise((res, rej) => {
+  const t = DBH.transaction(['videos','meta']), a = t.objectStore('videos').getAll(), l = t.objectStore('meta').get('lists');
+  t.oncomplete = () => res([a.result, l.result || {}]); t.onerror = () => rej(t.error);
+});
+
+/* ---------- Videos prüfen und zusammenführen ---------- */
+const okId = s => /^[a-z0-9]{6,80}$/.test(s);
+function okThumb(u){ try { const x = new URL(u); return x.protocol === 'https:' && /(^|\.)redgifs\.com$/.test(x.hostname) ? x.href : ''; } catch { return ''; } }
+const strs = a => Array.isArray(a) ? uniq(a.filter(x => typeof x === 'string').map(x => x.trim()).filter(Boolean)) : [];
+const num = x => Number.isFinite(+x) && +x > 0 ? +x : 0;
+/* Angaben von RedGifs – werden beim erneuten Einlesen aufgefrischt */
+function siteData(r){
+  const o = {id: String(r?.id || '').toLowerCase()};
+  if (!okId(o.id)) return null;
+  if (typeof r.user === 'string' && r.user) o.user = r.user;
+  if (strs(r.tags).length) o.tags = strs(r.tags);
+  for (const k of ['dur','w','h','created']) if (num(r[k])) o[k] = num(r[k]);
+  if (typeof r.audio === 'boolean') o.audio = r.audio;
+  if (okThumb(r.thumb)) o.thumb = okThumb(r.thumb);
+  return o;
+}
+/* Vollständiger Datensatz inkl. eigener Angaben (Backup, Sync) */
+function clean(r){
+  const s = siteData(r); if (!s) return null;
+  return Object.assign({tags:[]}, s, {my: strs(r.my), lists: strs(r.lists), rating: Math.min(5, Math.round(num(r.rating))), fav: !!r.fav, note: typeof r.note === 'string' ? r.note : '', added: num(r.added) || Date.now(), seen: num(r.seen), gone: !!r.gone});
+}
+async function addVideos(raw, listIds, my){
+  let fresh = 0; const out = [], now = Date.now();
+  raw.forEach((r, i) => {
+    const s = siteData(r); if (!s) return;
+    const old = byId.get(s.id), v = old || clean({id:s.id, added: now - i});
+    if (!old) fresh++;
+    Object.assign(v, s); v.gone = false;
+    v.lists = uniq([...v.lists, ...listIds]); v.my = uniq([...v.my, ...my]);
+    byId.set(v.id, v); out.push(v);
+  });
+  const ok = await save(...out); render();
+  if (ok) toast(`${fresh} neu${out.length - fresh ? `, ${out.length - fresh} schon vorhanden (aktualisiert)` : ''}`);
+  return ok;
+}
+function parseLinks(text){
+  const ids = [];
+  for (const m of text.matchAll(/redgifs\.com\/(?:watch|ifr|i)\/([a-z0-9]+)/gi)) ids.push(m[1].toLowerCase());
+  for (const m of text.matchAll(/(?:media|thumbs\d*|files)\.redgifs\.com\/([a-z0-9]+)/gi)) ids.push(m[1].toLowerCase());
+  for (const l of text.split(/\s+/)) if (/^[a-z]{12,80}$/i.test(l)) ids.push(l.toLowerCase());
+  return uniq(ids).filter(okId);
+}
+
+/* ---------- Filter ---------- */
+const F = {q:'', view:'all', lists:new Map(), my:new Map(), tags:new Map(), users:new Map(), rating:0, shape:'', audio:'', len:''};
+const find = {tags:'', users:''};
+const sel = new Set(); let selMode = false, shown = [], limit = 0;
+function match(v, words){
+  if (F.view === 'fav' && !v.fav) return false;
+  if (F.view === 'unseen' && v.seen) return false;
+  if (F.view === 'unsorted' && (v.lists.length || v.my.length)) return false;
+  if (F.view === 'gone' && !v.gone) return false;
+  if (v.rating < F.rating) return false;
+  if (F.shape && (!v.w || (v.w > v.h ? 'l' : 'p') !== F.shape)) return false;
+  if (F.audio && (typeof v.audio !== 'boolean' || (v.audio ? '1' : '0') !== F.audio)) return false;
+  if (F.len) { if (!v.dur) return false; const l = v.dur < 15 ? 's' : v.dur <= 40 ? 'm' : 'x'; if (l !== F.len) return false; }
+  for (const [m, has] of [[F.lists, x => v.lists.includes(x)], [F.my, x => v.my.includes(x)], [F.tags, x => v.tags.includes(x)]])
+    for (const [k, want] of m) if (has(k) !== want) return false;
+  let any = false, hit = false;
+  for (const [k, want] of F.users) { if (want) { any = true; if (v.user === k) hit = true; } else if (v.user === k) return false; }
+  if (any && !hit) return false;
+  if (words.length) { const h = [v.id, v.user, v.note, ...v.tags, ...v.my, ...v.lists.map(l => lists[l]?.name)].join(' ').toLowerCase(); if (!words.every(w => h.includes(w))) return false; }
+  return true;
+}
+const SORTS = {
+  added:['Neueste zuerst', (a,b) => b.added - a.added], old:['Älteste zuerst', (a,b) => a.added - b.added],
+  rating:['Beste Bewertung', (a,b) => b.rating - a.rating || b.added - a.added], user:['Creator', (a,b) => cmp(a.user || '\uffff', b.user || '\uffff') || b.added - a.added],
+  short:['Kürzeste', (a,b) => (a.dur || 1e9) - (b.dur || 1e9)], long:['Längste', (a,b) => (b.dur || 0) - (a.dur || 0)],
+  seen:['Lange nicht gesehen', (a,b) => (a.seen || 0) - (b.seen || 0)]
+};
+if (!SORTS[UI.sort]) UI.sort = 'added';
+function render(){
+  const words = F.q.toLowerCase().split(/\s+/).filter(Boolean);
+  shown = [...byId.values()].filter(v => match(v, words)).sort(SORTS[UI.sort][1]);
+  for (const id of sel) if (!byId.has(id)) sel.delete(id);
+  limit = 120; renderSide(); renderBar(); renderGrid();
+}
+
+/* ---------- Seitenleiste ---------- */
+function counts(get){ const c = new Map(); for (const v of byId.values()) for (const k of get(v)) if (k) c.set(k, (c.get(k) || 0) + 1); return c; }
+function facet(kind, key, label, n){ const s = F[kind].get(key); return `<button class="f ${s === true ? 'on' : s === false ? 'not' : ''}" data-f="${kind}" data-k="${esc(key)}"><span>${esc(label)}</span><span class="n">${n}</span></button>`; }
+function facetList(kind, c, max){
+  const q = (find[kind] || '').toLowerCase();
+  const all = [...c].filter(([k]) => !q || k.toLowerCase().includes(q)).sort((a,b) => (F[kind].has(b[0]) - F[kind].has(a[0])) || b[1] - a[1] || cmp(a[0], b[0]));
+  return all.slice(0, max).map(([k, n]) => facet(kind, k, k, n)).join('') + (all.length > max ? `<div class="sub">${all.length - max} weitere über die Suche</div>` : '');
+}
+function opts(o, cur){ return Object.entries(o).map(([k, t]) => `<option value="${k}" ${String(cur) === k ? 'selected' : ''}>${t}</option>`).join(''); }
+function renderSide(){
+  const all = [...byId.values()], lc = counts(v => v.lists), mc = counts(v => v.my), tc = counts(v => v.tags), uc = counts(v => [v.user]);
+  const views = {all:['Alle', all.length], fav:['Favoriten', all.filter(v => v.fav).length], unseen:['Noch nicht gesehen', all.filter(v => !v.seen).length], unsorted:['Unsortiert', all.filter(v => !v.lists.length && !v.my.length).length]};
+  const gone = all.filter(v => v.gone).length; if (gone || F.view === 'gone') views.gone = ['Nicht mehr verfügbar', gone];
+  const y = $('#side').scrollTop;
+  $('#side').innerHTML = Object.entries(views).map(([k, [t, n]]) => `<button class="f ${F.view === k ? 'on' : ''}" data-view="${k}"><span>${t}</span><span class="n">${n}</span></button>`).join('')
+   + `<h3>Listen <button data-a="lists">Verwalten</button></h3>` + (Object.entries(lists).sort((a,b) => cmp(a[1].name, b[1].name)).map(([id, l]) => facet('lists', id, l.name, lc.get(id) || 0)).join('') || '<div class="sub">Noch keine Listen</div>')
+   + `<h3>Eigene Tags</h3>` + (facetList('my', mc, 60) || '<div class="sub">Noch keine eigenen Tags</div>')
+   + `<h3>Eigenschaften</h3><select data-s="rating" aria-label="Bewertung">${opts({0:'Jede Bewertung',1:'Ab 1 Stern',2:'Ab 2 Sternen',3:'Ab 3 Sternen',4:'Ab 4 Sternen',5:'5 Sterne'}, F.rating)}</select>`
+   + `<select data-s="shape" aria-label="Format">${opts({'':'Jedes Format',p:'Hochformat',l:'Querformat'}, F.shape)}</select>`
+   + `<select data-s="audio" aria-label="Ton">${opts({'':'Mit und ohne Ton',1:'Mit Ton',0:'Ohne Ton'}, F.audio)}</select>`
+   + `<select data-s="len" aria-label="Länge">${opts({'':'Jede Länge',s:'Unter 15 s',m:'15 bis 40 s',x:'Über 40 s'}, F.len)}</select>`
+   + (uc.size ? `<h3>Creator</h3><input class="find" data-find="users" type="search" placeholder="Creator suchen" aria-label="Creator suchen" value="${esc(find.users)}"><div id="fl-users">${facetList('users', uc, 15)}</div>` : '')
+   + (tc.size ? `<h3>RedGifs-Tags</h3><input class="find" data-find="tags" type="search" placeholder="Tag suchen" aria-label="Tag suchen" value="${esc(find.tags)}"><div id="fl-tags">${facetList('tags', tc, 25)}</div>` : '')
+   + `<p class="sub" style="white-space:normal">Antippen: nur diese. Noch mal: ausschließen. Drittes Mal: aus.</p>`;
+  $('#side').scrollTop = y;
+}
+$('#side').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.view) { F.view = b.dataset.view; render(); }
+  else if (b.dataset.f) { const m = F[b.dataset.f], k = b.dataset.k, s = m.get(k); s === undefined ? m.set(k, true) : s ? m.set(k, false) : m.delete(k); render(); }
+  else if (b.dataset.a === 'lists') listsDialog();
+});
+$('#side').addEventListener('change', e => { const k = e.target.dataset.s; if (k) { F[k] = k === 'rating' ? +e.target.value : e.target.value; render(); } });
+$('#side').addEventListener('input', e => { const k = e.target.dataset.find; if (k) { find[k] = e.target.value; $('#fl-' + k).innerHTML = facetList(k, counts(k === 'tags' ? v => v.tags : v => [v.user]), k === 'tags' ? 25 : 15); } });
+$('#navbtn').onclick = () => document.body.classList.add('nav');
+$('#shade').onclick = () => document.body.classList.remove('nav');
+let qT; $('#q').oninput = e => { clearTimeout(qT); qT = setTimeout(() => { F.q = e.target.value; render(); }, 120); };
+function resetFilters(){ Object.assign(F, {q:'', view:'all', rating:0, shape:'', audio:'', len:''}); for (const k of ['lists','my','tags','users']) F[k].clear(); $('#q').value = ''; render(); }
+const filtered = () => F.q || F.view !== 'all' || F.rating || F.shape || F.audio || F.len || F.lists.size || F.my.size || F.tags.size || F.users.size;
+
+/* ---------- Raster ---------- */
+function renderBar(){
+  $('#bar').hidden = !byId.size;
+  $('#bar').innerHTML = `<button class="primary" data-a="play" ${shown.length ? '' : 'disabled'}>▶ Abspielen</button><button data-a="shuffle" ${shown.length ? '' : 'disabled'}>Zufällig</button>
+   <select data-a="sort" aria-label="Sortierung">${opts(Object.fromEntries(Object.entries(SORTS).map(([k, v]) => [k, v[0]])), UI.sort)}</select>
+   <button data-a="sel" class="${selMode ? 'on' : ''}">Auswählen</button><span class="muted">${shown.length} ${shown.length === 1 ? 'Video' : 'Videos'}</span>${filtered() ? '<button class="chip" data-a="reset">Filter zurücksetzen ✕</button>' : ''}`;
+  const b = $('#bulk'); b.hidden = !selMode;
+  b.innerHTML = `<b>${sel.size} ausgewählt</b><button data-a="all">Alle ${shown.length}</button><button data-a="edit" ${sel.size ? '' : 'disabled'}>Listen &amp; Tags</button><button class="danger" data-a="del" ${sel.size ? '' : 'disabled'}>Löschen</button><button data-a="sel">Fertig</button>`;
+}
+const fmt = s => s ? `${Math.floor(s / 60)}:${String(Math.round(s % 60) % 60).padStart(2,'0')}` : '';
+const label = v => v.user || v.id;
+function card(v){
+  const names = [...v.lists.map(l => lists[l]?.name).filter(Boolean), ...v.my];
+  return `<div class="card ${sel.has(v.id) ? 'sel' : ''} ${v.gone ? 'gone' : ''}" data-id="${esc(v.id)}"><button class="th" data-a="open" aria-label="${esc(label(v))} ${selMode ? 'auswählen' : 'abspielen'}"><span class="ph">${esc(v.id)}</span>${v.thumb ? `<img loading="lazy" alt="" src="${esc(v.thumb)}" style="position:relative">` : ''}${v.gone ? '<span class="b">Nicht mehr verfügbar</span>' : v.dur ? `<span class="b">${fmt(v.dur)}${v.audio ? ' ♪' : ''}</span>` : ''}</button>
+  <button class="star ${v.fav ? 'on' : ''}" data-a="fav" aria-label="Favorit" aria-pressed="${v.fav}">${v.fav ? '★' : '☆'}</button>
+  <div class="meta"><b>${esc(label(v))}</b>${v.rating ? `<span style="color:var(--gold)">${v.rating}★</span>` : ''}<button data-a="edit" aria-label="Bearbeiten">⋯</button></div><div class="sub">${esc((names.length ? names : v.tags).join(', ')) || '&nbsp;'}</div></div>`;
+}
+function renderGrid(){
+  if (!byId.size) { $('#grid').style.display = 'block'; $('#grid').innerHTML = `<div class="empty"><h2>Noch keine Videos im Archiv</h2><p>Such auf RedGifs nach Creator oder Thema und übernimm, was dir gefällt. Oder füge kopierte Links ein, auch viele auf einmal.</p><p>Für die Suche brauchst du am PC das <a href="userscripts/clip-archiv.user.js">Tampermonkey-Skript</a>. Damit kannst du Videos auch direkt auf RedGifs vormerken.</p><div class="row"><button class="primary" data-a="disc">RedGifs durchsuchen</button><button data-a="add">Links einfügen</button></div></div>`; return; }
+  $('#grid').style.display = '';
+  $('#grid').innerHTML = shown.length ? shown.slice(0, limit).map(card).join('') : '<p class="muted" style="grid-column:1/-1">Kein Video passt zu diesen Filtern.</p>';
+}
+new IntersectionObserver(es => { if (es[0].isIntersecting && limit < shown.length) { const from = limit; limit += 120; $('#grid').insertAdjacentHTML('beforeend', shown.slice(from, limit).map(card).join('')); } }, {rootMargin:'900px'}).observe($('#end'));
+document.addEventListener('error', e => { if (e.target.tagName === 'IMG' && e.target.closest('.th,.pick')) e.target.style.visibility = 'hidden'; }, true);
+$('#grid').addEventListener('click', e => {
+  const b = e.target.closest('[data-a]'); if (!b) return;
+  if (b.dataset.a === 'add') return addDialog(); if (b.dataset.a === 'disc') return tab(true);
+  const c = b.closest('.card'), v = byId.get(c.dataset.id); if (!v) return;
+  if (b.dataset.a === 'fav') { v.fav = !v.fav; save(v); c.outerHTML = card(v); renderSide(); }
+  else if (b.dataset.a === 'edit') editDialog([v]);
+  else if (selMode) { sel.has(v.id) ? sel.delete(v.id) : sel.add(v.id); c.classList.toggle('sel', sel.has(v.id)); renderBar(); }
+  else play(shown.map(x => x.id), v.id);
+});
+function barClick(e){
+  const a = e.target.closest('button')?.dataset.a;
+  if (a === 'play') play(shown.map(v => v.id));
+  if (a === 'shuffle') { const q = shown.map(v => v.id); for (let i = q.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [q[i], q[j]] = [q[j], q[i]]; } play(q); }
+  if (a === 'sel') { selMode = !selMode; sel.clear(); renderBar(); renderGrid(); }
+  if (a === 'reset') resetFilters();
+  if (a === 'all') { const full = shown.every(v => sel.has(v.id)); shown.forEach(v => full ? sel.delete(v.id) : sel.add(v.id)); renderBar(); renderGrid(); }
+  if (a === 'edit') editDialog([...sel].map(id => byId.get(id)).filter(Boolean));
+  if (a === 'del') remove([...sel]);
+}
+$('#bar').addEventListener('click', barClick); $('#bulk').addEventListener('click', barClick);
+$('#bar').addEventListener('change', e => { if (e.target.dataset.a === 'sort') { UI.sort = e.target.value; saveUI(); render(); } });
+async function remove(ids){
+  if (!ids.length || !confirm(`${ids.length === 1 ? 'Dieses Video' : ids.length + ' Videos'} aus dem Archiv löschen? Auf RedGifs ändert sich nichts.`)) return false;
+  if (!await write(s => ids.forEach(id => s.delete(id)))) return false;
+  ids.forEach(id => { byId.delete(id); sel.delete(id); }); render(); toast('Gelöscht'); return true;
+}
+
+/* ---------- Dialoge ---------- */
+const dlg = $('#dlg');
+function dialog(html){ dlg.innerHTML = html; if (!dlg.open) dlg.showModal(); }
+dlg.addEventListener('click', e => { if (e.target === dlg || e.target.closest('[data-x]')) dlg.close(); });
+const listChecks = on => `<div class="row" id="lc">${Object.entries(lists).sort((a,b) => cmp(a[1].name, b[1].name)).map(([id, l]) => `<label class="row chip" style="border:1px solid var(--line)"><input type="checkbox" value="${esc(id)}" ${on(id) ? 'checked' : ''}>${esc(l.name)}</label>`).join('')}</div>
+ <input id="nl" placeholder="Neue Liste (optional)" style="width:100%;margin-top:8px" maxlength="60">`;
+const checked = () => [...dlg.querySelectorAll('#lc input:checked')].map(x => x.value);
+async function ensureList(name){
+  name = name.trim(); if (!name) return null;
+  const f = Object.entries(lists).find(([, l]) => !cmp(l.name, name)); if (f) return f[0];
+  const id = 'l' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); lists[id] = {name}; await saveLists(); return id;
+}
+async function chosenLists(){ const n = await ensureList(dlg.querySelector('#nl').value); return uniq([...checked(), ...(n ? [n] : [])]); }
+const tagHints = () => `<datalist id="tl">${[...counts(v => v.my).keys()].sort(cmp).map(t => `<option value="${esc(t)}">`).join('')}</datalist>`;
+
+function addDialog(){
+  dialog(`<h2>Videos hinzufügen</h2><textarea id="lt" rows="6" placeholder="https://www.redgifs.com/watch/…&#10;Mehrere Links in beliebigem Text sind okay" aria-label="RedGifs-Links"></textarea><div id="lc0" class="sub" style="margin-top:6px">Noch keine Links erkannt</div>
+   <h4>In Listen</h4>${listChecks(id => F.lists.get(id) === true)}<h4>Eigene Tags (mit Komma trennen)</h4><input id="lg" style="width:100%" list="tl">${tagHints()}
+   <div class="row foot"><button data-x>Abbrechen</button><button class="primary" id="ok" disabled>Hinzufügen</button></div>`);
+  const ta = $('#lt'); let ids = [];
+  ta.oninput = () => { ids = parseLinks(ta.value); const old = ids.filter(i => byId.has(i)).length; $('#lc0').textContent = ids.length ? `${ids.length} erkannt${old ? `, davon ${old} schon im Archiv` : ''}` : 'Noch keine Links erkannt'; $('#ok').disabled = !ids.length; };
+  ta.focus();
+  $('#ok').onclick = async () => { $('#ok').disabled = true; const my = splitTags($('#lg').value); if (await addVideos(ids.map(id => ({id})), await chosenLists(), my)) { dlg.close(); if (bridge) fetchInfos(ids); } else $('#ok').disabled = false; };
+}
+/* fromScript: Vorgemerktes aus dem Browserskript (muss bestätigt werden), sonst Treffer der Suche */
+function importDialog(items, fromScript, done){
+  items = items.map(siteData).filter(Boolean);
+  dialog(`<h2>${items.length} ${fromScript ? 'vorgemerkte ' : ''}${items.length === 1 ? 'Video' : 'Videos'}${fromScript ? '' : ' hinzufügen'}</h2><div class="row" style="margin-bottom:8px"><button id="tg">Alle / keine</button><span class="muted" id="cn"></span></div>
+   <div class="pick">${items.map((v, i) => `<label class="${byId.has(v.id) ? 'old' : ''}"><input type="checkbox" data-i="${i}" checked>${v.thumb ? `<img loading="lazy" alt="" src="${esc(v.thumb)}">` : ''}<div><b>${esc(label(v))}</b> ${byId.has(v.id) ? '<span class="muted">schon im Archiv</span>' : ''}<div class="sub">${esc((v.tags || []).join(', '))}</div></div></label>`).join('')}</div>
+   <h4>In Listen</h4>${listChecks(() => false)}<h4>Eigene Tags (mit Komma trennen)</h4><input id="lg" style="width:100%" list="tl">${tagHints()}
+   <div class="row foot">${fromScript ? '<button class="danger" id="no">Alle verwerfen</button><button data-x>Später</button>' : '<button data-x>Abbrechen</button>'}<button class="primary" id="ok">Übernehmen</button></div>`);
+  const boxes = [...dlg.querySelectorAll('[data-i]')], upd = () => { const n = boxes.filter(b => b.checked).length; $('#cn').textContent = `${n} ausgewählt`; $('#ok').disabled = !n; };
+  boxes.forEach(b => b.onchange = upd); upd();
+  $('#tg').onclick = () => { const on = !boxes.every(b => b.checked); boxes.forEach(b => b.checked = on); upd(); };
+  const ack = () => fromScript && window.postMessage({rga:'ack', ids: items.map(v => v.id)}, location.origin);
+  if (fromScript) $('#no').onclick = () => { if (confirm('Alle vorgemerkten Videos verwerfen?')) { ack(); dlg.close(); } };
+  $('#ok').onclick = async () => { $('#ok').disabled = true; if (await addVideos(boxes.filter(b => b.checked).map(b => items[b.dataset.i]), await chosenLists(), splitTags($('#lg').value))) { ack(); dlg.close(); done?.(); } else upd(); };
+}
+function editDialog(vs){
+  if (!vs.length) return;
+  const one = vs.length === 1 ? vs[0] : null;
+  const st = id => { const n = vs.filter(v => v.lists.includes(id)).length; return n === vs.length ? 1 : n ? 2 : 0; };
+  dialog(`<h2>${one ? esc(label(one)) : vs.length + ' Videos bearbeiten'}</h2><h4 style="margin-top:0">Listen</h4>${listChecks(id => st(id) === 1)}
+   <h4>${one ? 'Eigene Tags' : 'Eigene Tags ergänzen'} (mit Komma trennen)</h4><input id="lg" style="width:100%" list="tl" value="${one ? esc(one.my.join(', ')) : ''}">${tagHints()}
+   ${one ? `<h4>Notiz</h4><textarea id="nt" rows="3">${esc(one.note)}</textarea>` : `<h4>Eigene Tags entfernen</h4><input id="lr" style="width:100%" list="tl">`}
+   <div class="row foot">${one ? '<button class="danger" id="de">Löschen</button><span class="sp"></span>' : ''}<button data-x>Abbrechen</button><button class="primary" id="ok">Speichern</button></div>`);
+  const touched = new Set();
+  dlg.querySelectorAll('#lc input').forEach(b => { b.indeterminate = st(b.value) === 2; b.onchange = () => touched.add(b.value); });
+  if (one) $('#de').onclick = async () => { if (await remove([one.id])) dlg.close(); };
+  $('#ok').onclick = async () => {
+    const on = new Set(checked()), extra = await ensureList($('#nl').value), t = splitTags($('#lg').value), rm = one ? [] : splitTags($('#lr').value);
+    // Objekte frisch holen: ein Sync kann sie inzwischen ersetzt haben
+    const cur = vs.map(v => byId.get(v.id)).filter(Boolean);
+    for (const v of cur) {
+      v.lists = uniq([...v.lists.filter(l => !touched.has(l) || on.has(l)), ...[...touched].filter(l => on.has(l)), ...(extra ? [extra] : [])]);
+      v.my = one ? t : uniq([...v.my, ...t]).filter(x => !rm.includes(x)); if (one) v.note = $('#nt').value.trim();
+    }
+    if (await save(...cur)) dlg.close(); render();
+  };
+}
+function listsDialog(){
+  const n = counts(v => v.lists);
+  dialog(`<h2>Listen verwalten</h2><div class="menu">${Object.entries(lists).sort((a,b) => cmp(a[1].name, b[1].name)).map(([id, l]) => `<div class="row"><input value="${esc(l.name)}" data-r="${esc(id)}" aria-label="Name der Liste" style="flex:1" maxlength="60"><span class="muted">${n.get(id) || 0}</span><button class="danger" data-d="${esc(id)}">Löschen</button></div>`).join('')}<div class="row"><input id="nl" placeholder="Neue Liste" style="flex:1" maxlength="60"><button id="mk">Anlegen</button></div></div><div class="row foot"><button class="primary" data-x>Fertig</button></div>`);
+  $('#mk').onclick = async () => { if (await ensureList($('#nl').value)) { render(); listsDialog(); } };
+  dlg.querySelectorAll('[data-r]').forEach(i => i.onchange = async () => { const name = i.value.trim(); if (!name) { i.value = lists[i.dataset.r].name; return; } lists[i.dataset.r] = {name}; await saveLists(); render(); });
+  dlg.querySelectorAll('[data-d]').forEach(b => b.onclick = async () => {
+    const id = b.dataset.d; if (!confirm(`Liste „${lists[id].name}“ löschen? Die Videos bleiben im Archiv.`)) return;
+    const vs = [...byId.values()].filter(v => v.lists.includes(id)); vs.forEach(v => v.lists = v.lists.filter(l => l !== id)); delete lists[id]; F.lists.delete(id);
+    await write((s, m) => { vs.forEach(v => s.put(v)); m.put(lists, 'lists'); }); render(); listsDialog();
+  });
+}
+function menuDialog(){
+  const miss = [...byId.values()].filter(v => !v.gone && (!v.user || !v.thumb)).map(v => v.id);
+  dialog(`<h2>Menü</h2><div class="menu"><button id="m1">Listen verwalten</button><button id="m2">Backup speichern (JSON)</button><button id="m3">Backup einspielen</button>
+   <button id="m4" ${miss.length ? '' : 'disabled'}>Fehlende Infos nachladen (${miss.length})</button></div>
+   <h4>Wiedergabe mit „Auto“</h4><div class="row"><label class="row">Durchläufe pro Video <select id="s1">${opts({1:'1',2:'2',3:'3',5:'5'}, UI.loops)}</select></label><label class="row">Wenn Länge unbekannt <select id="s2">${opts({10:'10 s',20:'20 s',30:'30 s',60:'60 s'}, UI.secs)}</select></label></div>
+   <h4>Browserskript</h4><p style="margin:0">${bridge ? `Aktiv (Version ${esc(bridge)}).` : 'Nicht aktiv. <a href="userscripts/clip-archiv.user.js">Skript installieren</a> (braucht Tampermonkey).'}</p>
+   <div class="row foot"><button data-x>Schließen</button></div>`);
+  $('#m1').onclick = listsDialog; $('#m2').onclick = backup; $('#m3').onclick = restore; $('#m4').onclick = () => { dlg.close(); fetchInfos(miss); };
+  $('#s1').onchange = e => { UI.loops = +e.target.value; saveUI(); }; $('#s2').onchange = e => { UI.secs = +e.target.value; saveUI(); };
+}
+$('#add').onclick = addDialog; $('#more').onclick = menuDialog;
+function backup(){
+  const u = URL.createObjectURL(new Blob([JSON.stringify({format:'clip-archiv', version:1, at:new Date().toISOString(), v:[...byId.values()], lists})], {type:'application/json'}));
+  const a = Object.assign(document.createElement('a'), {href:u, download:`clip-archiv-${new Date().toISOString().slice(0,10)}.json`}); a.click(); setTimeout(() => URL.revokeObjectURL(u), 60000);
+}
+function restore(){
+  const i = Object.assign(document.createElement('input'), {type:'file', accept:'.json,application/json'});
+  i.onchange = async () => {
+    try {
+      const j = JSON.parse(await i.files[0].text()); if (j.format !== 'clip-archiv' || !Array.isArray(j.v)) throw new Error('Das ist kein Backup dieses Tools.');
+      const vs = j.v.map(clean).filter(Boolean), same = vs.filter(v => byId.has(v.id)).length;
+      if (!confirm(`${vs.length} Videos einspielen? ${same} davon gibt es schon, sie werden durch den Stand aus dem Backup ersetzt. Andere Videos bleiben.`)) return;
+      const nl = Object.assign({}, lists, cleanLists(j.lists));
+      if (!await write((s, m) => { vs.forEach(v => s.put(v)); m.put(nl, 'lists'); })) return;
+      lists = nl; vs.forEach(v => byId.set(v.id, v)); dlg.close(); render(); toast(`${vs.length} Videos eingespielt`);
+    } catch (e) { toast('Backup nicht lesbar: ' + e.message, true); }
+  }; i.click();
+}
+function cleanLists(l){ const o = {}; if (l && typeof l === 'object') for (const [k, x] of Object.entries(l)) if (/^[\w-]+$/.test(k) && k !== '__proto__' && typeof x?.name === 'string') o[k] = {name:x.name}; return o; }
+
+/* ---------- Player (offizielles RedGifs-Embed) ---------- */
+const P = {q:[], i:0, raf:0, t0:0, seen:new Set()};
+const cur = () => byId.get(P.q[P.i]) || preview(P.q[P.i]);   // Vorschau = Treffer der Suche, noch nicht im Archiv
+const preview = id => { const s = D.items.get(id); return s ? clean(s) : undefined; };
+function play(q, id){
+  if (!q.length) return; P.q = q; P.i = id ? Math.max(0, q.indexOf(id)) : 0;
+  $('#player').hidden = false; document.body.classList.add('lock'); document.body.classList.remove('nav'); history.pushState({player:1}, ''); showClip();
+}
+function showClip(){
+  const v = cur(); if (!v) return closePlayer();
+  cancelAnimationFrame(P.raf); $('#prog').style.width = 0; P.t0 = 0; P.seen.add(v.id);
+  const f = document.createElement('iframe');
+  f.src = `https://www.redgifs.com/ifr/${encodeURIComponent(v.id)}`; f.allow = 'autoplay; fullscreen; encrypted-media; picture-in-picture'; f.allowFullscreen = true; f.title = 'RedGifs-Player';
+  f.onload = () => { if (f.isConnected) { P.t0 = performance.now(); tick(); } };
+  $('#stage').replaceChildren(f); drawPlayer();
+}
+function tick(){
+  cancelAnimationFrame(P.raf); if ($('#player').hidden || !UI.auto || !P.t0) { $('#prog').style.width = 0; return; }
+  const v = cur(); if (!v) return; const p = (performance.now() - P.t0) / (((v.dur ? v.dur * UI.loops : UI.secs) + 1) * 1000);
+  $('#prog').style.width = Math.min(100, p * 100) + '%'; if (p >= 1) return step(1); P.raf = requestAnimationFrame(tick);
+}
+function step(d){ if (!P.q.length) return; P.i = (P.i + d + P.q.length) % P.q.length; showClip(); }
+function drawPlayer(){
+  const v = cur(); if (!v) return;
+  $('#player').classList.toggle('noinfo', !UI.info); $('#pos').textContent = `${P.i + 1}/${P.q.length}`;
+  const fb = $('[data-p=fav]'); fb.textContent = v.fav ? '★' : '☆'; fb.classList.toggle('on', v.fav); fb.setAttribute('aria-pressed', v.fav);
+  $('[data-p=auto]').classList.toggle('on', UI.auto); $('[data-p=info]').classList.toggle('on', UI.info);
+  $('#info').innerHTML = `<h2>${esc(label(v))}</h2><div class="muted">${[fmt(v.dur), v.w ? `${v.w}×${v.h}` : '', v.audio === true ? 'mit Ton' : v.audio === false ? 'ohne Ton' : ''].filter(Boolean).join(' · ')}</div>
+   ${byId.has(v.id) ? '' : '<p><button class="primary" data-keep>＋ Ins Archiv</button></p>'}
+   <div class="stars" role="group" aria-label="Bewertung">${[1,2,3,4,5].map(n => `<button data-r="${n}" class="${n <= v.rating ? 'on' : ''}" aria-label="${n} Sterne">★</button>`).join('')}</div>
+   <h4>Listen</h4><div class="row">${Object.entries(lists).sort((a,b) => cmp(a[1].name, b[1].name)).map(([id, l]) => `<button class="chip ${v.lists.includes(id) ? 'on' : ''}" data-l="${esc(id)}">${esc(l.name)}</button>`).join('')}<button class="chip" data-nl>＋ Neue Liste</button></div>
+   <h4>Eigene Tags</h4><div class="row">${v.my.map(t => `<button class="chip on" data-rm="${esc(t)}" title="Entfernen">${esc(t)} ✕</button>`).join('')}</div><form id="tf" style="margin-top:6px"><input type="text" id="ti" list="tl2" placeholder="Tag eingeben, Enter" aria-label="Eigenen Tag hinzufügen" enterkeyhint="done">${tagHints().replace('id="tl"','id="tl2"')}</form>
+   ${v.tags.length ? `<h4>RedGifs-Tags</h4><div class="row">${v.tags.map(t => `<button class="chip" data-t="${esc(t)}" title="Als eigenen Tag übernehmen">${esc(t)}</button>`).join('')}</div>` : ''}
+   <h4>Notiz</h4><textarea id="pn" rows="2" aria-label="Notiz">${esc(v.note)}</textarea>
+   <p class="row"><a href="https://www.redgifs.com/watch/${encodeURIComponent(v.id)}" target="_blank" rel="noopener">Auf RedGifs öffnen</a>${v.user ? `<button data-more>Mehr von ${esc(v.user)}</button>` : ''}<span class="sp"></span>${byId.has(v.id) ? '<button class="danger" data-del>Löschen</button>' : ''}</p>`;
+  $('#pn').onchange = e => { const w = byId.get(v.id); if (w) { w.note = e.target.value.trim(); save(w); } };
+  $('#tf').onsubmit = e => { e.preventDefault(); const t = splitTags($('#ti').value); if (t.length) { edit(w => w.my = uniq([...w.my, ...t])); $('#ti').focus(); } };
+}
+function edit(fn){ const v = cur(); if (!v) return; if (!byId.has(v.id)) { v.added = Date.now(); byId.set(v.id, v); toast('Ins Archiv übernommen'); } fn(v); save(v); const y = $('#info').scrollTop; drawPlayer(); $('#info').scrollTop = y; }
+$('#info').addEventListener('click', async e => {
+  const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
+  if (d.r) edit(v => v.rating = v.rating === +d.r ? 0 : +d.r);
+  else if ('keep' in d) edit(() => {});
+  else if ('more' in d) { const u = cur().user; closePlayer(); searchUser(u); }
+  else if (d.l) edit(v => v.lists = v.lists.includes(d.l) ? v.lists.filter(x => x !== d.l) : [...v.lists, d.l]);
+  else if ('nl' in d) { const n = prompt('Name der neuen Liste'); if (n?.trim()) { const id = await ensureList(n); edit(v => v.lists = uniq([...v.lists, id])); } }
+  else if (d.rm) edit(v => v.my = v.my.filter(x => x !== d.rm));
+  else if (d.t) edit(v => v.my = uniq([...v.my, d.t]));
+  else if ('del' in d) { const id = cur().id; if (await remove([id])) { P.q = P.q.filter(x => x !== id); P.seen.delete(id); if (!P.q.length) return closePlayer(); P.i %= P.q.length; showClip(); } }
+});
+function flushSeen(){ const now = Date.now(), vs = [...P.seen].map(id => byId.get(id)).filter(Boolean); P.seen.clear(); vs.forEach(v => v.seen = now); return vs.length ? save(...vs) : true; }
+function closePlayer(fromPop){
+  if ($('#player').hidden) return; cancelAnimationFrame(P.raf); document.activeElement?.blur?.(); $('#stage').replaceChildren(); $('#player').hidden = true; document.body.classList.remove('lock');
+  flushSeen(); if (fromPop !== true && history.state?.player) history.back(); const y = scrollY, l = limit; render(); limit = Math.max(limit, l); renderGrid(); if (D.on) drawFound(); scrollTo(0, y);
+}
+addEventListener('popstate', () => closePlayer(true));
+addEventListener('pagehide', flushSeen);
+$('#ctl').addEventListener('click', e => {
+  const a = e.target.closest('button')?.dataset.p;
+  if (a === 'close') closePlayer(); if (a === 'prev') step(-1); if (a === 'next') step(1); if (a === 'fav') edit(v => v.fav = !v.fav);
+  if (a === 'auto') { UI.auto = !UI.auto; saveUI(); if (P.t0) P.t0 = performance.now(); drawPlayer(); tick(); }
+  if (a === 'info') { UI.info = !UI.info; saveUI(); drawPlayer(); }
+});
+addEventListener('keydown', e => {
+  if ($('#player').hidden || dlg.open || e.ctrlKey || e.metaKey || e.altKey || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
+  if (e.key === 'Escape') closePlayer(); else if (e.key === 'ArrowRight') step(1); else if (e.key === 'ArrowLeft') step(-1); else if (e.key === 'f') edit(v => v.fav = !v.fav); else if (/^[0-5]$/.test(e.key)) edit(v => v.rating = +e.key); else return; e.preventDefault();
+});
+
+/* ---------- Verbindung zum Tampermonkey-Skript ---------- */
+const waiting = new Map(); let ready = false, pend = null;
+addEventListener('message', e => {
+  const d = e.data; if (e.source !== window || e.origin !== location.origin || !d || typeof d !== 'object') return;
+  if (d.rga === 'hello') bridge = String(d.v);
+  if (d.rga === 'deliver' && Array.isArray(d.items) && d.items.length) { pend = d.items; offer(); }
+  if (d.rga === 'apires') { waiting.get(d.id)?.(d); waiting.delete(d.id); }
+});
+function offer(){ if (ready && pend && !dlg.open && $('#player').hidden) { const p = pend; pend = null; importDialog(p, true); } }
+/* RedGifs-Abfragen: über das Browserskript, sonst direkt (klappt nur, wenn RedGifs das im Browser erlaubt) */
+const API = 'https://api.redgifs.com/v2/';
+let token = '', tokenAt = 0;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function rawApi(path){
+  const url = API + path;
+  if (bridge) {
+    const r = await new Promise(res => { const id = Math.random().toString(36).slice(2); waiting.set(id, res); setTimeout(() => { if (waiting.delete(id)) res({error:'Zeitüberschreitung'}); }, 30000); window.postMessage({rga:'api', id, url, token}, location.origin); });
+    if (r.error) throw new Error(r.error); return r;
+  }
+  let r; try { r = await fetch(url, {headers: token ? {Authorization:'Bearer ' + token} : {}}); }
+  catch { throw new Error('RedGifs lässt sich hier nicht direkt abfragen. Mit dem Browserskript (Menü ⋯) funktioniert die Suche.'); }
+  return {status:r.status, j: await r.json().catch(() => null)};
+}
+async function api(path, again){
+  if (!token || Date.now() - tokenAt > 36e5) {
+    token = ''; const t = await rawApi('auth/temporary'); if (!t.j?.token) throw new Error(`RedGifs gibt gerade keinen Zugriff (${t.status})`);
+    token = t.j.token; tokenAt = Date.now();
+  }
+  const r = await rawApi(path);
+  if (r.status === 401 && !again) { token = ''; return api(path, true); }
+  if (r.status === 429) throw new Error('RedGifs-Anfragelimit erreicht. Bitte später noch mal versuchen.');
+  return r;
+}
+function pack(g){
+  if (!g || typeof g !== 'object' || !g.urls || g.type === 2) return null;
+  return siteData({id:g.id, user:g.userName, tags:g.tags, dur:g.duration, w:g.width, h:g.height, created:g.createDate, audio:g.hasAudio, thumb:g.urls.thumbnail || g.urls.poster});
+}
+async function getInfos(ids){
+  const r = await api('gifs?ids=' + ids.join(',')), items = (r.j?.gifs || []).map(pack).filter(Boolean), gone = [], have = new Set(items.map(i => i.id));
+  // Was in der Sammelantwort fehlt, einzeln prüfen: gelöscht oder nur nicht mitgeliefert?
+  for (const id of ids.filter(i => !have.has(i))) { const s = await api('gifs/' + id), p = pack(s.j?.gif); if (p) items.push(p); else if (s.status === 404 || s.status === 410) gone.push(id); await sleep(300); }
+  return {items, gone};
+}
+async function fetchInfos(ids){
+  let ok = 0, gone = 0;
+  for (let i = 0; i < ids.length; i += 50) {
+    toast(`Lade Infos … ${i} von ${ids.length}`);
+    let r; try { r = await getInfos(ids.slice(i, i + 50)); } catch (e) { toast('Infos konnten nicht geladen werden: ' + e.message, true); render(); return; }
+    const out = [];
+    for (const s of r.items) { const v = byId.get(s.id); if (v) { Object.assign(v, s); out.push(v); ok++; } }
+    for (const id of r.gone) { const v = byId.get(id); if (v) { v.gone = true; out.push(v); gone++; } }
+    if (out.length && !await save(...out)) return; render();
+  }
+  toast(`${ok} Videos ergänzt${gone ? `, ${gone} nicht mehr verfügbar` : ''}`);
+}
+
+/* ---------- RedGifs durchsuchen ---------- */
+const ORDERS = {tag:{trending:'Angesagt', top:'Beliebteste', latest:'Neueste'}, user:{new:'Neueste', top:'Beliebteste', oldest:'Älteste'}};
+const D = {on:false, kind:'tag', q:'', order:'', page:0, pages:0, total:0, items:new Map(), ids:[], sel:new Set(), busy:false, run:0, err:''};
+function tab(disc){
+  D.on = disc; document.body.classList.toggle('discmode', disc); $('#layout').classList.toggle('disc', disc); $('#disc').hidden = !disc;
+  document.querySelectorAll('[data-tab]').forEach(b => b.classList.toggle('on', (b.dataset.tab === 'disc') === disc)); if (disc) drawFound(); else render(); scrollTo(0, 0);
+}
+document.querySelector('.tabs').onclick = e => { const t = e.target.dataset.tab; if (t) tab(t === 'disc'); };
+function setKind(k){ $('#dk').value = k; $('#do').innerHTML = opts(ORDERS[k], Object.keys(ORDERS[k])[0]); $('#dq').placeholder = k === 'user' ? 'Name des Creators' : 'Thema oder Tag'; $('#ds').innerHTML = ''; }
+$('#dk').onchange = e => { setKind(e.target.value); hints(); }; setKind('tag');
+$('#do').onchange = () => { if (D.q) startSearch(); };
+$('#df').onsubmit = e => { e.preventDefault(); startSearch(); };
+function searchUser(u){ tab(true); setKind('user'); $('#dq').value = u; startSearch(); }
+function startSearch(){
+  const kind = $('#dk').value; let q = $('#dq').value.trim();
+  if (kind === 'user') q = (q.match(/redgifs\.com\/users\/([^/?#\s]+)/i)?.[1] || q).replace(/^@/, '');
+  if (!q) return $('#dq').focus();
+  $('#dq').blur(); Object.assign(D, {kind, q, order:$('#do').value, page:0, pages:0, total:0, ids:[], busy:false, err:''}); D.run++; D.items = new Map(); D.sel.clear(); more();
+}
+async function loadPage(count){
+  const run = D.run, p = `order=${D.order}&count=${count}&page=${D.page + 1}&type=g`;
+  const r = await api(D.kind === 'user' ? `users/${encodeURIComponent(D.q.toLowerCase())}/search?${p}` : `gifs/search?search_text=${encodeURIComponent(D.q)}&${p}`);
+  if (run !== D.run) return false;
+  if (r.status === 404) throw new Error(D.kind === 'user' ? `Creator „${D.q}“ nicht gefunden. RedGifs braucht den genauen Namen.` : 'Nichts gefunden.');
+  if (!Array.isArray(r.j?.gifs)) throw new Error(`RedGifs hat unerwartet geantwortet (${r.status}).`);
+  D.page++; D.pages = num(r.j.pages); D.total = num(r.j.total);
+  for (const g of r.j.gifs) { const s = pack(g); if (s && !D.items.has(s.id)) { D.items.set(s.id, s); D.ids.push(s.id); } }
+  return r.j.gifs.length > 0;
+}
+async function more(){
+  if (D.busy) return; const run = D.run; D.busy = true; D.err = ''; drawFound();
+  try { if (!await loadPage(80) && run === D.run) D.pages = D.page; } catch (e) { if (run === D.run) D.err = e.message; }
+  if (run === D.run) { D.busy = false; drawFound(); }
+}
+/* Alle Videos eines Creators holen. Seitengröße wie bei „Mehr laden“, damit die Seiten zusammenpassen. */
+const ALL_MAX = 3000;
+async function addAll(){
+  if (D.busy) return; const run = D.run; D.busy = true; D.err = ''; drawFound();
+  try { while (D.page < D.pages && D.ids.length < ALL_MAX) { if (!await loadPage(80)) break; drawHead(); await sleep(400); } } catch (e) { if (run === D.run) D.err = e.message; }
+  if (run !== D.run) return; D.busy = false; drawFound();
+  if (D.err) return;
+  if (D.on && $('#player').hidden) importDialog([...D.items.values()], false, foundAdded);
+  if (D.page < D.pages) toast(`Bei ${ALL_MAX} Videos angehalten, der Creator hat noch mehr.`);
+}
+function foundAdded(){ D.sel.clear(); drawFound(); }
+function foundCard(id){
+  const v = D.items.get(id), have = byId.has(id), on = D.sel.has(id);
+  return `<div class="card ${on ? 'sel' : ''}" data-id="${esc(id)}"><button class="th" data-a="open" aria-label="${esc(label(v))} ansehen"><span class="ph">${esc(id)}</span>${v.thumb ? `<img loading="lazy" alt="" src="${esc(v.thumb)}" style="position:relative">` : ''}${v.dur ? `<span class="b">${fmt(v.dur)}${v.audio ? ' ♪' : ''}</span>` : ''}</button>
+  ${have ? '' : `<button class="tick ${on ? 'on' : ''}" data-a="tick" aria-label="Auswählen" aria-pressed="${on}">✓</button>`}
+  <div class="meta"><button class="who" data-a="who" title="Alle Videos dieses Creators">${esc(label(v))}</button>${have ? '<span class="muted">✓ im Archiv</span>' : '<button data-a="plus" aria-label="Hinzufügen">＋</button>'}</div><div class="sub">${esc((v.tags || []).join(', ')) || '&nbsp;'}</div></div>`;
+}
+function drawHead(){
+  const n = D.ids.length, have = D.ids.filter(i => byId.has(i)).length, load = D.busy ? '<span class="muted" role="status">Lädt …</span>' : '';
+  $('#dh').innerHTML = !D.q ? '<p class="muted">Such nach einem Thema oder einem Creator. Tippe bei einem Treffer auf den Namen, um alle Videos dieses Creators zu sehen.</p>'
+   : `<div class="row"><h2>${esc(D.q)}</h2><span class="muted">${n}${D.total > n ? ' von ' + D.total : ''} ${n === 1 && D.total <= 1 ? 'Video' : 'Videos'}${have ? `, ${have} im Archiv` : ''}</span>${load}${D.kind === 'user' && n ? `<button class="primary" data-a="alladd" ${D.busy ? 'disabled' : ''}>Alle ${D.total || n} hinzufügen</button>` : ''}${n > have ? '<button data-a="selall">Geladene auswählen</button>' : ''}</div>${D.err ? `<p style="color:var(--bad)" role="alert">${esc(D.err)}</p>` : !n && !D.busy ? '<p class="muted">Nichts gefunden.</p>' : ''}`;
+}
+function drawSel(){ const b = $('#dsel'); b.hidden = !D.sel.size; b.innerHTML = `<b>${D.sel.size} ausgewählt</b><button class="primary" data-a="addsel">Hinzufügen</button><button data-a="clr">Auswahl aufheben</button>`; }
+function drawFound(){ for (const id of D.sel) if (byId.has(id)) D.sel.delete(id); drawHead(); drawSel(); $('#dg').innerHTML = D.ids.map(foundCard).join(''); $('#dm').hidden = !D.q || D.busy || (D.page >= D.pages && !D.err); $('#dm').textContent = D.err ? 'Noch mal versuchen' : 'Mehr laden'; }
+$('#dm').onclick = more;
+$('#disc').addEventListener('click', async e => {
+  const b = e.target.closest('[data-a]'); if (!b) return; const a = b.dataset.a, c = b.closest('.card'), id = c?.dataset.id;
+  if (a === 'alladd') addAll();
+  if (a === 'selall') { D.ids.forEach(i => byId.has(i) || D.sel.add(i)); drawFound(); }
+  if (a === 'clr') { D.sel.clear(); drawFound(); }
+  if (a === 'addsel') importDialog([...D.sel].map(i => D.items.get(i)), false, foundAdded);
+  if (a === 'open') play(D.ids.slice(), id);
+  if (a === 'who' && D.items.get(id).user) searchUser(D.items.get(id).user);
+  if (a === 'tick') { D.sel.has(id) ? D.sel.delete(id) : D.sel.add(id); c.outerHTML = foundCard(id); drawSel(); }
+  if (a === 'plus') { b.disabled = true; if (await addVideos([D.items.get(id)], [], [])) { D.sel.delete(id); c.outerHTML = foundCard(id); drawHead(); drawSel(); } else b.disabled = false; }
+});
+/* Vorschläge beim Tippen: eigene Creator bzw. Tags, bei Themen zusätzlich die von RedGifs */
+let hT, hRun = 0;
+$('#dq').oninput = () => { clearTimeout(hT); hT = setTimeout(hints, 350); };
+async function hints(){
+  const q = $('#dq').value.trim(), user = $('#dk').value === 'user', run = ++hRun; if (q.length < 2) return;
+  const pool = [...D.items.values(), ...byId.values()], own = uniq(pool.flatMap(v => user ? [v.user] : v.tags || []).filter(Boolean)).filter(x => x.toLowerCase().includes(q.toLowerCase())).slice(0, 12);
+  const show = l => { if (run === hRun) $('#ds').innerHTML = uniq(l).slice(0, 25).map(x => `<option value="${esc(x)}">`).join(''); };
+  show(own); if (user) return;
+  try { const r = await api('search/suggest?query=' + encodeURIComponent(q)), l = Array.isArray(r.j) ? r.j : r.j?.items || r.j?.tags || []; show([...own, ...l.map(x => typeof x === 'string' ? x : x?.text || x?.name).filter(x => typeof x === 'string')]); } catch {}
+}
+
+/* ---------- Start und Sync ---------- */
+(async () => {
+  try { DBH = await openDB(); const [a, l] = await readAll(); lists = cleanLists(l); for (const r of a) { const v = clean(r); if (v) byId.set(v.id, v); } }
+  catch (e) { $('#grid').textContent = 'Der lokale Speicher ist nicht erreichbar: ' + (e?.message || e); return; }
+  render(); navigator.storage?.persist?.().catch(() => {});
+  if (window.ToolSync) {
+    SYNC = ToolSync.create({
+      tool:'redgifs-archiv', collections:{v:'array', lists:'map'}, shards:16,
+      get: () => ({v:[...byId.values()], lists}),
+      apply: async d => {
+        const vs = (d.v || []).map(clean).filter(Boolean), nl = cleanLists(d.lists);
+        if (!await write((s, m) => { s.clear(); vs.forEach(v => s.put(v)); m.put(nl, 'lists'); })) return false;
+        byId.clear(); vs.forEach(v => byId.set(v.id, v)); lists = nl;
+        if ($('#player').hidden) { render(); if (D.on) drawFound(); } else if (!cur()) closePlayer(); else if (!$('#info').contains(document.activeElement)) drawPlayer();
+        return true;
+      }
+    });
+    SYNC.start();
+  }
+  ready = true; window.postMessage({rga:'ping'}, location.origin); offer();
+  dlg.addEventListener('close', offer);
+})();
+</script>
+</body>
+</html>
