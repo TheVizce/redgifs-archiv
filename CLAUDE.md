@@ -2,12 +2,14 @@
 
 ## Dieses Tool
 - IndexedDB `redgifs-archiv` (Stores `videos`, `meta`), localStorage nur `clipArchiv.ui`.
-- Sync: Ordner `redgifs-archiv/`, `shards: 16` (nie ändern), `collections: v (array), lists, persons, skip (map)`. `SYNC.changed()` steckt in `write()`.
+- Sync: Ordner `redgifs-archiv/`, `shards: 16` (nie ändern), `collections: v (array), lists, persons, skip, creators (map)`. `SYNC.changed()` steckt in `write()`.
 - Neue Felder eines Videos müssen in `clean()` ergänzt werden, sonst gehen sie bei Sync und Backup verloren. `siteData()` = nur Angaben von RedGifs.
 - Personen: `persons[id] = {name, alt, accounts, org}`. Am Video `p` (zugeordnet) und `np` (trotz Account nicht dabei), beide nur wenn belegt. Zuordnung über Accounts wird mit `personsOf()` berechnet, nie ins Video geschrieben. Namensgleichheit (Tag, Account, Organizer) ist nur ein Vorschlag, der Nutzer bestätigt; Abgelehntes steht in `skip`.
 - Organizer (`bp-organizer`, Store `kv`, Schlüssel `entries`) nur lesen und nie anlegen (`loadOrganizer()`); Link `/b-organizer/#e=<id>`.
 - Wiedergabe nur über das offizielle Embed `redgifs.com/ifr/<id>`. Direkte Video-Adressen sind signiert und laufen ab, deshalb nicht speichern. Das Embed ist fremder Ursprung: Ende/Ton/Pause sind nicht auslesbar, „Auto“ rechnet mit der Videolänge.
-- Ton: Das Embed startet immer stumm. Das Browserskript läuft im Player-iframe (nur mit `#clip-archiv`), merkt sich die Wahl (`sound`) und schaltet ein; blockt der Browser das, reicht ein Tipp aufs Video.
+- Ton: Das Embed startet immer stumm. Das Browserskript läuft im Player-iframe (nur mit `#clip-archiv`), merkt sich die Wahl (`sound`) und schaltet ein; blockt der Browser das, reicht ein Tipp aufs Video. In Safari ist ein Tipp pro Video unvermeidbar (Nutzeraktion gilt nicht für fremde iframes). Status kommt per `rga: 'ton'` ans Tool und steht im Menü ⋯.
+- Bei neuer Skript-Version auch `NEED` in `index.html` und `userscripts/clip-archiv.meta.js` (Kopfzeilen, von der iPhone-App für Updates verlangt) anpassen.
+- Gemerkte Creator: `creators[name klein] = {name, at, seen}`; „Neue Videos holen“ zeigt alles nach `seen`, das erst mit „Als gesehen markieren“ weiterrückt.
 - Vorschau: RedGifs liefert Bilder auf fremden Seiten nicht aus (vermutlich Hotlink-Schutz). Nicht umgehen (Referer, Proxy, Skript), sondern `live()`: offizielles Embed in den sichtbaren Karten, höchstens 6 (Handy) bzw. 12 (PC).
 - `seen` wird gesammelt beim Schließen des Players gespeichert, nicht pro Video (sonst zu viele Sync-Uploads).
 - Suche: `api()` → Browserskript (Positivliste `ALLOWED`) oder direktes `fetch`. Treffer liegen in `D.items` und sind erst nach dem Übernehmen im Archiv; `cur()` im Player kann eine Vorschau sein.

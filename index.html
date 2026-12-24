@@ -82,6 +82,8 @@ dialog textarea{width:100%;resize:vertical}
 #player{position:fixed;inset:0;z-index:2147483100;background:#000;display:grid;grid-template-columns:minmax(0,1fr) 320px;grid-template-rows:minmax(0,1fr) auto;padding-top:env(safe-area-inset-top,0px)}
 #stage{position:relative;min-height:0;background:#000}
 #stage iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+#hint{grid-column:1;grid-row:1;align-self:start;justify-self:center;margin-top:10px;z-index:2;pointer-events:none;background:rgba(0,0,0,.75);border-radius:99px;padding:6px 14px;font-weight:600}
+#stage{grid-column:1;grid-row:1}
 #info{background:var(--panel);border-left:1px solid var(--line);padding:14px;overflow:auto;grid-row:1/3;grid-column:2;padding-bottom:calc(14px + env(safe-area-inset-bottom,0px))}
 #info h2{margin:0;font-size:17px;word-break:break-word}
 #info h4{margin:16px 0 6px;font-size:13px;color:var(--muted)}
@@ -105,6 +107,10 @@ dialog textarea{width:100%;resize:vertical}
 #dh{margin:14px 0 12px}
 #dh h2{margin:0;font-size:18px}
 #dsel{position:sticky;top:calc(var(--head) + 6px);z-index:15;background:#12312f;border:1px solid var(--accent);border-radius:10px;padding:8px;margin-bottom:12px}
+.crs{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:8px}
+.crs .row{flex-wrap:nowrap}
+.cr{flex:1;min-width:0;display:flex;justify-content:space-between;gap:10px;padding:10px 12px}
+.cr b{overflow:hidden;text-overflow:ellipsis}
 .tick{position:absolute;top:4px;left:4px;width:38px;height:38px;padding:0;border-radius:50%;background:rgba(0,0,0,.6);border:2px solid rgba(255,255,255,.65);color:transparent;font-weight:700}
 .tick.on{background:var(--accent);border-color:var(--accent);color:var(--ink)}
 .meta .who{flex:1;background:none;border:0;padding:0;height:auto;text-align:left;font-weight:600;overflow:hidden;text-overflow:ellipsis}
@@ -145,7 +151,7 @@ dialog textarea{width:100%;resize:vertical}
   </section></main>
 </div>
 <div id="player" hidden>
- <div id="stage"></div>
+ <div id="stage"></div><div id="hint" hidden>🔇 Für Ton aufs Video tippen</div>
  <div id="ctl"><div id="prog"></div>
   <button data-p="close" aria-label="Player schließen">✕</button>
   <button data-p="prev" aria-label="Vorheriges">◀</button>
@@ -171,6 +177,7 @@ const cmp = new Intl.Collator('de', {sensitivity:'base', numeric:true}).compare;
 const byId = new Map();          // id → Video
 let lists = {};                  // Listen-ID → {name}
 let persons = {};                // Personen-ID → {name, alt:[…], accounts:[klein geschrieben], org: Organizer-ID oder ''}
+let creators = {};               // gemerkte Creator: Name klein → {name, at, seen}; seen = bis wann Neues schon gesichtet ist (ms)
 let skip = {};                   // abgelehnte Vorschläge: Schlüssel → {n:1}
 let SYNC = null, DBH = null, bridge = 0;
 const UI = Object.assign({sort:'added', auto:false, loops:1, secs:20, info:innerWidth > 860, live:true}, readUI());
@@ -199,11 +206,11 @@ function write(fn){
   });
 }
 const save = (...vs) => write(s => vs.forEach(v => s.put(v)));
-const saveMetaAll = (vs = []) => write((s, m) => { vs.forEach(v => s.put(v)); m.put(lists, 'lists'); m.put(persons, 'persons'); m.put(skip, 'skip'); });
+const saveMetaAll = (vs = []) => write((s, m) => { vs.forEach(v => s.put(v)); m.put(lists, 'lists'); m.put(persons, 'persons'); m.put(skip, 'skip'); m.put(creators, 'creators'); });
 const saveLists = () => write((s, m) => m.put(lists, 'lists'));
 const readAll = () => new Promise((res, rej) => {
-  const t = DBH.transaction(['videos','meta']), a = t.objectStore('videos').getAll(), [l, p, k] = ['lists', 'persons', 'skip'].map(x => t.objectStore('meta').get(x));
-  t.oncomplete = () => res([a.result, l.result, p.result, k.result]); t.onerror = () => rej(t.error);
+  const t = DBH.transaction(['videos','meta']), a = t.objectStore('videos').getAll(), [l, p, k, c] = ['lists', 'persons', 'skip', 'creators'].map(x => t.objectStore('meta').get(x));
+  t.oncomplete = () => res([a.result, l.result, p.result, k.result, c.result]); t.onerror = () => rej(t.error);
 });
 
 /* ---------- Videos prüfen und zusammenführen ---------- */
@@ -256,6 +263,7 @@ function parseLinks(text){
 const norm = x => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
 const cleanMap = (m, fn) => { const o = {}; if (m && typeof m === 'object') for (const [k, x] of Object.entries(m)) { const y = k !== '__proto__' && x && typeof x === 'object' && fn(x, k); if (y) o[k] = y; } return o; };
 const cleanPersons = m => cleanMap(m, (x, k) => /^[\w-]+$/.test(k) && typeof x.name === 'string' && x.name.trim() && {name:x.name.trim(), alt:strs(x.alt), accounts:uniq(strs(x.accounts).map(a => a.toLowerCase())), org:typeof x.org === 'string' ? x.org : ''});
+const cleanCreators = m => cleanMap(m, (x, k) => k === k.toLowerCase() && {name:typeof x.name === 'string' && x.name ? x.name : k, at:num(x.at), seen:num(x.seen)});
 const cleanSkip = m => cleanMap(m, () => ({n:1}));
 const sortedPersons = () => Object.entries(persons).sort((a, b) => cmp(a[1].name, b[1].name));
 let acct = new Map();            // Account → Personen-IDs, aus persons abgeleitet
@@ -606,14 +614,14 @@ function menuDialog(){
   dialog(`<h2>Menü</h2><div class="menu"><button id="m0">Personen verwalten</button><button id="m1">Listen verwalten</button><button id="m2">Backup speichern (JSON)</button><button id="m3">Backup einspielen</button>
    <button id="m4" ${miss.length ? '' : 'disabled'}>Fehlende Infos nachladen (${miss.length})</button></div>
    <h4>Wiedergabe mit „Auto“</h4><div class="row"><label class="row">Durchläufe pro Video <select id="s1">${opts({1:'1',2:'2',3:'3',5:'5'}, UI.loops)}</select></label><label class="row">Wenn Länge unbekannt <select id="s2">${opts({10:'10 s',20:'20 s',30:'30 s',60:'60 s'}, UI.secs)}</select></label></div>
-   <h4>Browserskript</h4><p style="margin:0">${bridge ? `Aktiv (Version ${esc(bridge)}).` : 'Nicht aktiv. <a href="userscripts/clip-archiv.user.js">Skript installieren</a>. Am PC mit Tampermonkey, am iPhone in Safari mit der kostenlosen App „Userscripts“ (nicht in der Home-Bildschirm-App).'}</p>
+   <h4>Browserskript</h4><p style="margin:0">${oldScript() ? `Version ${esc(bridge)} ist veraltet. <a href="userscripts/clip-archiv.user.js">Version ${NEED} installieren</a>, danach diese Seite neu laden.` : bridge ? `Aktiv (Version ${esc(bridge)}).<br><span class="muted">Im Player: ${SOUND[lastSound] || 'noch keine Rückmeldung, erst ein Video öffnen.'}</span>` : 'Nicht aktiv. <a href="userscripts/clip-archiv.user.js">Skript installieren</a>. Am PC mit Tampermonkey, am iPhone in Safari mit der kostenlosen App „Userscripts“ (nicht in der Home-Bildschirm-App).'}</p>
    <div class="row foot"><button data-x>Schließen</button></div>`);
   $('#m0').onclick = () => personsDialog(); $('#m1').onclick = listsDialog; $('#m2').onclick = backup; $('#m3').onclick = restore; $('#m4').onclick = () => { dlg.close(); fetchInfos(miss); };
   $('#s1').onchange = e => { UI.loops = +e.target.value; saveUI(); }; $('#s2').onchange = e => { UI.secs = +e.target.value; saveUI(); };
 }
 $('#add').onclick = addDialog; $('#more').onclick = menuDialog;
 function backup(){
-  const u = URL.createObjectURL(new Blob([JSON.stringify({format:'clip-archiv', version:1, at:new Date().toISOString(), v:[...byId.values()], lists, persons, skip})], {type:'application/json'}));
+  const u = URL.createObjectURL(new Blob([JSON.stringify({format:'clip-archiv', version:1, at:new Date().toISOString(), v:[...byId.values()], lists, persons, skip, creators})], {type:'application/json'}));
   const a = Object.assign(document.createElement('a'), {href:u, download:`clip-archiv-${new Date().toISOString().slice(0,10)}.json`}); a.click(); setTimeout(() => URL.revokeObjectURL(u), 60000);
 }
 function restore(){
@@ -624,9 +632,9 @@ function restore(){
       const vs = j.v.map(clean).filter(Boolean), same = vs.filter(v => byId.has(v.id)).length;
       if (!confirm(`${vs.length} Videos einspielen? ${same} davon gibt es schon, sie werden durch den Stand aus dem Backup ersetzt. Andere Videos bleiben.`)) return;
       const nl = Object.assign({}, lists, cleanLists(j.lists));
-      const np = Object.assign({}, persons, cleanPersons(j.persons)), ns = Object.assign({}, skip, cleanSkip(j.skip));
-      if (!await write((s, m) => { vs.forEach(v => s.put(v)); m.put(nl, 'lists'); m.put(np, 'persons'); m.put(ns, 'skip'); })) return;
-      lists = nl; persons = np; skip = ns; indexPersons(); vs.forEach(v => byId.set(v.id, v)); dlg.close(); render(); toast(`${vs.length} Videos eingespielt`);
+      const np = Object.assign({}, persons, cleanPersons(j.persons)), ns = Object.assign({}, skip, cleanSkip(j.skip)), nc = Object.assign({}, creators, cleanCreators(j.creators));
+      if (!await write((s, m) => { vs.forEach(v => s.put(v)); m.put(nl, 'lists'); m.put(np, 'persons'); m.put(ns, 'skip'); m.put(nc, 'creators'); })) return;
+      lists = nl; persons = np; skip = ns; creators = nc; indexPersons(); vs.forEach(v => byId.set(v.id, v)); dlg.close(); render(); toast(`${vs.length} Videos eingespielt`);
     } catch (e) { toast('Backup nicht lesbar: ' + e.message, true); }
   }; i.click();
 }
@@ -644,11 +652,20 @@ function showClip(){
   const v = cur(); if (!v) return closePlayer();
   cancelAnimationFrame(P.raf); $('#prog').style.width = 0; P.t0 = 0; P.seen.add(v.id);
   const f = document.createElement('iframe');
-  f.src = `https://www.redgifs.com/ifr/${encodeURIComponent(v.id)}#clip-archiv`;   // Kennung für das Browserskript (Ton)
+  f.name = 'clip-archiv'; f.src = `https://www.redgifs.com/ifr/${encodeURIComponent(v.id)}#clip-archiv`;   // Kennung für das Browserskript (Ton)
   f.allow = 'autoplay; fullscreen; encrypted-media; picture-in-picture'; f.allowFullscreen = true; f.title = 'RedGifs-Player';
   f.onload = () => { if (f.isConnected) { P.t0 = performance.now(); tick(); } };
-  $('#stage').replaceChildren(f); drawPlayer();
+  soundState(''); $('#stage').replaceChildren(f); drawPlayer();
 }
+/* Rückmeldung des Browserskripts aus dem Player: an, aus (selbst stummgeschaltet), tippen (Safari verlangt es), da (Skript läuft) */
+let sound = '';
+function soundState(x){ sound = x; $('#hint').hidden = x !== 'tippen'; }
+const SOUND = {an:'Ton ist an.', aus:'Ton hast du zuletzt ausgeschaltet.', tippen:'Der Browser verlangt für den Ton ein Antippen des Videos.', da:'Skript läuft im Player, hat aber kein Video gefunden.'};
+let lastSound = '';
+addEventListener('message', e => {
+  if (e.data?.rga !== 'ton' || e.origin !== 'https://www.redgifs.com' || e.source !== $('#stage iframe')?.contentWindow || !SOUND[e.data.state]) return;
+  lastSound = e.data.state; soundState(e.data.state);
+});
 function tick(){
   cancelAnimationFrame(P.raf); if ($('#player').hidden || !UI.auto || !P.t0) { $('#prog').style.width = 0; return; }
   const v = cur(); if (!v) return; const p = (performance.now() - P.t0) / (((v.dur ? v.dur * UI.loops : UI.secs) + 1) * 1000);
@@ -669,7 +686,7 @@ function drawPlayer(){
    <h4>Eigene Tags</h4><div class="row">${v.my.map(t => `<button class="chip on" data-rm="${esc(t)}" title="Entfernen">${esc(t)} ✕</button>`).join('')}</div><form id="tf" style="margin-top:6px"><input type="text" id="ti" list="tl2" placeholder="Tag eingeben, Enter" aria-label="Eigenen Tag hinzufügen" enterkeyhint="done">${tagHints().replace('id="tl"','id="tl2"')}</form>
    ${v.tags.length ? `<h4>RedGifs-Tags</h4><div class="row">${v.tags.map(t => `<button class="chip" data-t="${esc(t)}" title="Als eigenen Tag übernehmen">${esc(t)}</button>`).join('')}</div>` : ''}
    <h4>Notiz</h4><textarea id="pn" rows="2" aria-label="Notiz">${esc(v.note)}</textarea>
-   <p class="row"><a href="https://www.redgifs.com/watch/${encodeURIComponent(v.id)}" target="_blank" rel="noopener">Auf RedGifs öffnen</a>${v.user ? `<button data-more>Mehr von ${esc(v.user)}</button>` : ''}<span class="sp"></span>${byId.has(v.id) ? '<button class="danger" data-del>Löschen</button>' : ''}</p>`;
+   <p class="row"><a href="https://www.redgifs.com/watch/${encodeURIComponent(v.id)}" target="_blank" rel="noopener">Auf RedGifs öffnen</a>${v.user ? `<button data-more>Mehr von ${esc(v.user)}</button>${keepButton(v.user, 'data-kc')}` : ''}<span class="sp"></span>${byId.has(v.id) ? '<button class="danger" data-del>Löschen</button>' : ''}</p>`;
   $('#pn').onchange = e => { const w = byId.get(v.id); if (w) { w.note = e.target.value.trim(); save(w); } };
   $('#pform').onsubmit = async e => { e.preventDefault(); const ids = await ensurePersons($('#pin').value); if (ids.length && cur()?.id === v.id) { edit(w => ids.forEach(id => addPerson(w, id))); $('#pin').focus(); } };
   $('#tf').onsubmit = e => { e.preventDefault(); const t = splitTags($('#ti').value); if (t.length) { edit(w => w.my = uniq([...w.my, ...t])); $('#ti').focus(); } };
@@ -680,6 +697,7 @@ $('#info').addEventListener('click', async e => {
   if (d.r) edit(v => v.rating = v.rating === +d.r ? 0 : +d.r);
   else if ('keep' in d) edit(() => {});
   else if (d.pp) personDialog(d.pp);
+  else if ('kc' in d) { await toggleCreator(cur()?.user); drawPlayer(); }
   else if (d.px) edit(v => dropPerson(v, d.px));
   else if ('pacc' in d) { const v = cur(), id = personsOf(v)[0]; if (id) { persons[id].accounts = uniq([...persons[id].accounts, v.user.toLowerCase()]); indexPersons(); await saveMetaAll(); drawPlayer(); toast(`Alle Videos von „${v.user}“ gehören jetzt zu ${persons[id].name}`); } }
   else if ('more' in d) { const u = cur().user; closePlayer(); searchUser(u); }
@@ -708,10 +726,11 @@ addEventListener('keydown', e => {
 });
 
 /* ---------- Verbindung zum Tampermonkey-Skript ---------- */
+const NEED = '1.3', oldScript = () => !!bridge && cmp(bridge, NEED) < 0;
 const waiting = new Map(); let ready = false, pend = null;
 addEventListener('message', e => {
   const d = e.data; if (e.source !== window || e.origin !== location.origin || !d || typeof d !== 'object') return;
-  if (d.rga === 'hello') bridge = String(d.v);
+  if (d.rga === 'hello') { bridge = String(d.v); if (oldScript()) toast(`Neue Skript-Version ${NEED} verfügbar, siehe Menü ⋯`); }
   if (d.rga === 'deliver' && Array.isArray(d.items) && d.items.length) { pend = d.items; offer(); }
   if (d.rga === 'apires') { waiting.get(d.id)?.(d); waiting.delete(d.id); }
 });
@@ -779,9 +798,46 @@ function searchUser(u){ tab(true); setKind('user'); $('#dq').value = u; startSea
 function startSearch(){
   const kind = $('#dk').value; let q = $('#dq').value.trim();
   if (kind === 'user') q = (q.match(/redgifs\.com\/users\/([^/?#\s]+)/i)?.[1] || q).replace(/^@/, '');
-  if (!q) return $('#dq').focus();
+  if (!q) return creatorHome();
   $('#dq').blur(); Object.assign(D, {kind, q, order:$('#do').value, page:0, pages:0, total:0, ids:[], busy:false, err:''}); D.run++; D.items = new Map(); D.sel.clear(); more();
 }
+/* ---------- Gemerkte Creator ---------- */
+const kept = u => !!u && !!creators[u.toLowerCase()];
+async function toggleCreator(u){
+  if (!u) return; const k = u.toLowerCase();
+  if (creators[k]) delete creators[k]; else creators[k] = {name:u, at:Date.now(), seen:Date.now()};
+  if (await saveMetaAll()) toast(creators[k] ? `„${u}“ gemerkt` : `„${u}“ nicht mehr gemerkt`);
+}
+const keepButton = (u, attr) => `<button ${attr} class="${kept(u) ? 'on' : ''}" aria-pressed="${kept(u)}">${kept(u) ? '★ Gemerkt' : '☆ Creator merken'}</button>`;
+function creatorHome(){ D.run++; Object.assign(D, {q:'', page:0, pages:0, total:0, ids:[], busy:false, err:'', items:new Map()}); D.sel.clear(); $('#dq').value = ''; drawFound(); scrollTo(0, 0); }
+function homeHtml(){
+  const l = Object.entries(creators).sort((a, b) => cmp(a[1].name, b[1].name)), n = counts(v => [(v.user || '').toLowerCase()]);
+  if (!l.length) return '<p class="muted">Such nach einem Thema oder einem Creator. Tippe bei einem Treffer auf den Namen, um alle Videos dieses Creators zu sehen. Mit „☆ Creator merken“ landet er hier, damit du neue Videos schnell nachholen kannst.</p>';
+  return `<div class="row" style="margin-bottom:10px"><h2>Gemerkte Creator</h2><button class="primary" data-a="news">Neue Videos holen</button></div><div class="crs">${l.map(([k, x]) => `<div class="row"><button class="cr" data-a="cr" data-u="${esc(x.name)}"><b>${esc(x.name)}</b><span class="muted">${n.get(k) || 0} im Archiv</span></button><button data-a="uncr" data-u="${esc(x.name)}" class="on" aria-label="${esc(x.name)} nicht mehr merken">★</button></div>`).join('')}</div>`;
+}
+/* Neue Videos aller gemerkten Creator seit der letzten Sichtung. Der Zeitpunkt rückt erst mit „Als gesehen markieren“ weiter. */
+async function loadNews(){
+  creatorHome(); const run = D.run, start = Date.now(), l = Object.values(creators), fail = []; Object.assign(D, {kind:'news', q:'Neue Videos', busy:true, start, done:[]}); drawFound();
+  for (let i = 0; i < l.length; i++) {
+    const x = l[i]; D.note = `${i + 1} von ${l.length} Creatorn`; drawHead();
+    try {
+      for (let page = 1; page <= 5; page++) {
+        const r = await api(`users/${encodeURIComponent(x.name.toLowerCase())}/search?order=new&count=80&page=${page}&type=g`); if (run !== D.run) return;
+        if (!Array.isArray(r.j?.gifs)) throw new Error(String(r.status));
+        let older = false;
+        for (const g of r.j.gifs) { const s = pack(g); if (!s) continue; if ((s.created || 0) * 1000 <= x.seen) { older = true; continue; } if (!byId.has(s.id) && !D.items.has(s.id)) { D.items.set(s.id, s); D.ids.push(s.id); } }
+        if (older || !r.j.gifs.length || page >= num(r.j.pages)) break; await sleep(400);
+      }
+      D.done.push(x.name.toLowerCase());
+    } catch (e) { if (run !== D.run) return; if (/Limit|limit|Zugriff|erreichbar|direkt|antwortet/.test(e.message)) { D.err = e.message; break; } fail.push(x.name); }
+    await sleep(400); if (run !== D.run) return;
+  }
+  D.ids.sort((a, b) => (D.items.get(b).created || 0) - (D.items.get(a).created || 0));
+  if (!D.err && fail.length) D.err = `Nicht abrufbar: ${fail.join(', ')}`;
+  D.busy = false; drawFound();
+}
+async function markSeen(){ for (const k of D.done) if (creators[k]) creators[k] = {...creators[k], seen:Math.max(creators[k].seen, D.start)}; if (await saveMetaAll()) { toast('Als gesehen markiert'); creatorHome(); } }
+
 async function loadPage(count){
   const run = D.run, p = `order=${D.order}&count=${count}&page=${D.page + 1}&type=g`;
   const r = await api(D.kind === 'user' ? `users/${encodeURIComponent(D.q.toLowerCase())}/search?${p}` : `gifs/search?search_text=${encodeURIComponent(D.q)}&${p}`);
@@ -804,7 +860,8 @@ async function addAll(){
   try { while (D.page < D.pages && D.ids.length < ALL_MAX) { if (!await loadPage(80)) break; drawHead(); await sleep(400); } } catch (e) { if (run === D.run) D.err = e.message; }
   if (run !== D.run) return; D.busy = false; drawFound();
   if (D.err) return;
-  if (D.on && $('#player').hidden) importDialog([...D.items.values()], false, foundAdded);
+  const missing = [...D.items.values()].filter(v => !byId.has(v.id));
+  if (!missing.length) toast('Alle Videos sind schon im Archiv'); else if (D.on && $('#player').hidden) importDialog(missing, false, foundAdded);
   if (D.page < D.pages) toast(`Bei ${ALL_MAX} Videos angehalten, der Creator hat noch mehr.`);
 }
 function foundAdded(){ D.sel.clear(); drawFound(); }
@@ -816,15 +873,22 @@ function foundCard(id){
 }
 function drawHead(){
   const n = D.ids.length, have = D.ids.filter(i => byId.has(i)).length, load = D.busy ? '<span class="muted" role="status">Lädt …</span>' : '';
-  $('#dh').innerHTML = !D.q ? '<p class="muted">Such nach einem Thema oder einem Creator. Tippe bei einem Treffer auf den Namen, um alle Videos dieses Creators zu sehen.</p>'
-   : `<div class="row"><h2>${esc(D.q)}</h2><span class="muted">${n}${D.total > n ? ' von ' + D.total : ''} ${n === 1 && D.total <= 1 ? 'Video' : 'Videos'}${have ? `, ${have} im Archiv` : ''}</span>${load}${D.kind === 'user' && n ? `<button class="primary" data-a="alladd" ${D.busy ? 'disabled' : ''}>Alle ${D.total || n} hinzufügen</button>` : ''}${n > have ? '<button data-a="selall">Geladene auswählen</button>' : ''}</div>${D.err ? `<p style="color:var(--bad)" role="alert">${esc(D.err)}</p>` : !n && !D.busy ? '<p class="muted">Nichts gefunden.</p>' : ''}`;
+  if (!D.q) { $('#dh').innerHTML = homeHtml(); return; }
+  const news = D.kind === 'news', user = D.kind === 'user', u = user ? D.items.get(D.ids[0])?.user || D.q : '';
+  $('#dh').innerHTML = `${Object.keys(creators).length ? '<button class="chip" data-a="home" style="margin-bottom:10px">← Gemerkte Creator</button>' : ''}<div class="row"><h2>${esc(D.q)}</h2><span class="muted">${n}${D.total > n ? ' von ' + D.total : ''} ${n === 1 && D.total <= 1 ? 'Video' : 'Videos'}${have ? `, ${have} im Archiv` : ''}</span>${D.busy && news ? `<span class="muted" role="status">Lädt … ${D.note || ''}</span>` : load}</div>
+   <div class="row" style="margin-top:8px">${user && n ? keepButton(u, `data-a="keepcr" data-u="${esc(u)}"`) + `<button class="primary" data-a="alladd" ${D.busy ? 'disabled' : ''}>${have ? 'Alle fehlenden' : 'Alle ' + (D.total || n)} hinzufügen</button>` : ''}${n > have ? '<button data-a="selall">Geladene auswählen</button>' : ''}${news && !D.busy && D.done.length ? '<button data-a="seen">Als gesehen markieren</button>' : ''}</div>${D.err ? `<p style="color:var(--bad)" role="alert">${esc(D.err)}</p>` : !n && !D.busy ? `<p class="muted">${news ? 'Seit der letzten Sichtung gibt es nichts Neues.' : 'Nichts gefunden.'}</p>` : ''}`;
 }
 function drawSel(){ const b = $('#dsel'); b.hidden = !D.sel.size; b.innerHTML = `<b>${D.sel.size} ausgewählt</b><button class="primary" data-a="addsel">Hinzufügen</button><button data-a="clr">Auswahl aufheben</button>`; }
-function drawFound(){ for (const id of D.sel) if (byId.has(id)) D.sel.delete(id); drawHead(); drawSel(); $('#dg').innerHTML = D.ids.map(foundCard).join(''); $('#dm').hidden = !D.q || D.busy || (D.page >= D.pages && !D.err); $('#dm').textContent = D.err ? 'Noch mal versuchen' : 'Mehr laden'; }
+function drawFound(){ for (const id of D.sel) if (byId.has(id)) D.sel.delete(id); drawHead(); drawSel(); $('#dg').innerHTML = D.ids.map(foundCard).join(''); $('#dm').hidden = !D.q || D.kind === 'news' || D.busy || (D.page >= D.pages && !D.err); $('#dm').textContent = D.err ? 'Noch mal versuchen' : 'Mehr laden'; }
 $('#dm').onclick = more;
 $('#disc').addEventListener('click', async e => {
   const b = e.target.closest('[data-a]'); if (!b) return; const a = b.dataset.a, c = b.closest('.card'), id = c?.dataset.id;
   if (a === 'alladd') addAll();
+  if (a === 'home') creatorHome();
+  if (a === 'news') loadNews();
+  if (a === 'seen') markSeen();
+  if (a === 'cr') searchUser(b.dataset.u);
+  if (a === 'uncr' || a === 'keepcr') { await toggleCreator(b.dataset.u); drawHead(); }
   if (a === 'selall') { D.ids.forEach(i => byId.has(i) || D.sel.add(i)); drawFound(); }
   if (a === 'clr') { D.sel.clear(); drawFound(); }
   if (a === 'addsel') importDialog([...D.sel].map(i => D.items.get(i)), false, foundAdded);
@@ -846,17 +910,17 @@ async function hints(){
 
 /* ---------- Start und Sync ---------- */
 (async () => {
-  try { DBH = await openDB(); const [a, l, p, k] = await readAll(); lists = cleanLists(l); persons = cleanPersons(p); skip = cleanSkip(k); indexPersons(); for (const r of a) { const v = clean(r); if (v) byId.set(v.id, v); } }
+  try { DBH = await openDB(); const [a, l, p, k, c] = await readAll(); lists = cleanLists(l); persons = cleanPersons(p); skip = cleanSkip(k); creators = cleanCreators(c); indexPersons(); for (const r of a) { const v = clean(r); if (v) byId.set(v.id, v); } }
   catch (e) { $('#grid').textContent = 'Der lokale Speicher ist nicht erreichbar: ' + (e?.message || e); return; }
   render(); loadOrganizer().then(() => { if (org.length) renderSide(); }).catch(() => {}); navigator.storage?.persist?.().catch(() => {});
   if (window.ToolSync) {
     SYNC = ToolSync.create({
-      tool:'redgifs-archiv', collections:{v:'array', lists:'map', persons:'map', skip:'map'}, shards:16,
-      get: () => ({v:[...byId.values()], lists, persons, skip}),
+      tool:'redgifs-archiv', collections:{v:'array', lists:'map', persons:'map', skip:'map', creators:'map'}, shards:16,
+      get: () => ({v:[...byId.values()], lists, persons, skip, creators}),
       apply: async d => {
-        const vs = (d.v || []).map(clean).filter(Boolean), nl = cleanLists(d.lists), np = cleanPersons(d.persons), ns = cleanSkip(d.skip);
-        if (!await write((s, m) => { s.clear(); vs.forEach(v => s.put(v)); m.put(nl, 'lists'); m.put(np, 'persons'); m.put(ns, 'skip'); })) return false;
-        byId.clear(); vs.forEach(v => byId.set(v.id, v)); lists = nl; persons = np; skip = ns; indexPersons();
+        const vs = (d.v || []).map(clean).filter(Boolean), nl = cleanLists(d.lists), np = cleanPersons(d.persons), ns = cleanSkip(d.skip), nc = cleanCreators(d.creators);
+        if (!await write((s, m) => { s.clear(); vs.forEach(v => s.put(v)); m.put(nl, 'lists'); m.put(np, 'persons'); m.put(ns, 'skip'); m.put(nc, 'creators'); })) return false;
+        byId.clear(); vs.forEach(v => byId.set(v.id, v)); lists = nl; persons = np; skip = ns; creators = nc; indexPersons();
         if ($('#player').hidden) { render(); if (D.on) drawFound(); } else if (!cur()) closePlayer(); else if (!$('#info').contains(document.activeElement)) drawPlayer();
         return true;
       }

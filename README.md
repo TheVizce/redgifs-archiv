@@ -4,6 +4,7 @@ Eigenes Archiv für RedGifs-Videos: sammeln, sortieren, abspielen. Adresse: http
 
 - **Suchen:** Reiter „RedGifs durchsuchen“: nach Thema oder Creator, einzelne, mehrere oder alle Videos eines Creators übernehmen. Braucht das Browserskript: am PC Tampermonkey, am iPhone Safari mit der App „Userscripts“ (nicht in der Home-Bildschirm-App). RedGifs sperrt direkte Abfragen.
 - **Hinzufügen:** Links einfügen (auch viele auf einmal) oder am PC mit dem Tampermonkey-Skript `userscripts/clip-archiv.user.js` direkt auf RedGifs vormerken. Das Skript liefert Vorschaubild, Creator, Tags, Länge und Ton mit.
+- **Creator merken:** gemerkte Creator stehen auf der Startansicht der Suche; „Neue Videos holen“ sammelt alles Neue seit der letzten Sichtung.
 - **Personen:** eigenes Feld, mehrere pro Video. Ein Account lässt sich fest einer Person zuordnen; gleichnamige Tags und Accounts erscheinen als Vorschläge zum Bestätigen. Namen und Links kommen auch aus dem Organizer (nur gelesen).
 - **Ordnen:** Listen, eigene Tags, Sterne, Favoriten, Notizen; mehrere Videos gleichzeitig bearbeiten.
 - **Abspielen:** gefilterte Auswahl der Reihe nach oder zufällig, auf Wunsch automatisch weiter. Tasten: ←/→, F (Favorit), 0–5 (Sterne), Esc.

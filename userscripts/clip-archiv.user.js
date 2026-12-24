@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Clip-Archiv für RedGifs
 // @namespace    https://thevizce.github.io/
-// @version      1.2
+// @version      1.3
 // @description  Merkt Videos auf redgifs.com vor und übergibt sie ans eigene Clip-Archiv. Liest nur, ändert nichts am Konto.
 // @author       TheVizce
 // @match        https://www.redgifs.com/*
@@ -13,13 +13,13 @@
 // @connect      api.redgifs.com
 // @run-at       document-start
 // @homepageURL  https://github.com/TheVizce/redgifs-archiv
-// @updateURL    https://raw.githubusercontent.com/TheVizce/redgifs-archiv/main/userscripts/clip-archiv.user.js
+// @updateURL    https://raw.githubusercontent.com/TheVizce/redgifs-archiv/main/userscripts/clip-archiv.meta.js
 // @downloadURL  https://raw.githubusercontent.com/TheVizce/redgifs-archiv/main/userscripts/clip-archiv.user.js
 // ==/UserScript==
 
 (function () {
   'use strict';
-  const VERSION = '1.2', BOX = 'outbox';
+  const VERSION = '1.3', BOX = 'outbox';
   // Nur diese lesenden Endpunkte werden für das Archiv abgefragt
   const ALLOWED = /^https:\/\/api\.redgifs\.com\/v2\/(auth\/temporary|gifs\/search|gifs\/[a-z0-9]+|gifs|users\/[\w.%-]+\/search|search\/suggest)(\?|$)/;
   // Nur GM.* (Promises): läuft in Tampermonkey und in der iPhone-App „Userscripts“
@@ -35,38 +35,56 @@
   }
 
   // Im großen Player des Archivs (Kennung im Link): Ton merken. Alle anderen eingebetteten Seiten in Ruhe lassen.
-  if (window.top !== window) { if (location.pathname.startsWith('/ifr/') && location.hash === '#clip-archiv') embedSide(); return; }
+  if (window.top !== window) { if (location.pathname.startsWith('/ifr/') && (window.name === 'clip-archiv' || location.hash === '#clip-archiv')) embedSide(); return; }
   if (location.pathname.startsWith('/ifr/')) return;
   if (location.hostname === 'thevizce.github.io') return archiveSide();
   siteSide();
 
   /* ---------- Im eingebetteten Player: Ton wie zuletzt gewählt ---------- */
   async function embedSide() {
-    let sound = (await GM.getValue('sound', true)) !== false, tapAt = 0, waiting = false, tries = 0, own = false;
-    const vid = () => document.querySelector('video');
-    const mute = (v, m) => { own = true; v.muted = m; if (!m && !v.volume) v.volume = 1; setTimeout(() => { own = false; }, 80); };
+    const tell = state => window.parent.postMessage({ rga: 'ton', v: VERSION, state }, 'https://thevizce.github.io');
+    tell('da');
+    let sound = true, tapAt = 0, waiting = false, tries = 0, own = 0;
+    try { sound = (await GM.getValue('sound', true)) !== false; } catch (e) {}
+    const vid = () => { const l = [...document.querySelectorAll('video')]; return l.find(v => !v.paused) || l[0]; };
+    const mute = (v, m) => { own = Date.now(); v.muted = m; if (!m && !v.volume) v.volume = 1; };
     async function on(v) {
-      if (!sound || !v || !v.muted || waiting) return;
+      if (!sound) return tell('aus');
+      if (!v.muted) return tell('an');
+      if (waiting) return;
       mute(v, false);
-      try { await v.play(); if (v.paused) throw 0; }
-      catch (e) { waiting = true; mute(v, true); v.play().catch(() => {}); }   // Browser verlangt erst ein Antippen
+      try { await v.play(); if (v.paused || v.muted) throw 0; tell('an'); }
+      catch (e) { waiting = true; mute(v, true); v.play().catch(() => {}); tell('tippen'); }   // Safari verlangt ein Antippen im Video
     }
+    const hooked = new WeakSet();
     function hook(v) {
-      if (v.dataset.clipTon) return; v.dataset.clipTon = '1';
+      if (hooked.has(v)) return; hooked.add(v);
       v.addEventListener('playing', () => on(v));
       v.addEventListener('volumechange', () => {
-        if (own) return;
-        if (Date.now() - tapAt < 1000) { waiting = false; if (sound === v.muted) { sound = !v.muted; GM.setValue('sound', sound); } }
+        if (Date.now() - own < 120) return;
+        if (Date.now() - tapAt < 1000) { waiting = false; sound = !v.muted; GM.setValue('sound', sound); tell(sound ? 'an' : 'aus'); }
         else if (v.muted && ++tries < 4) on(v);                                // Seite hat selbst wieder stummgeschaltet
       });
       if (!v.paused) on(v);
     }
-    // Wartet der Ton aufs Antippen, reicht ein Tipp irgendwo aufs Video. Danach: hat die Seite den Ton schon selbst angemacht?
-    addEventListener('click', () => {
-      tapAt = Date.now(); if (!waiting) return;
-      setTimeout(() => { const v = vid(); if (!v || !waiting) return; waiting = false; if (v.muted) mute(v, false); if (v.paused) v.play().catch(() => {}); }, 0);
-    }, true);
-    const look = () => { const v = vid(); if (v) hook(v); };
+    /* Ein Tipp irgendwo aufs Video genügt. Ton noch im Antippen selbst einschalten (Safari gibt nur dann frei),
+       danach nachsehen, ob die Seite auf denselben Tipp hin pausiert oder wieder stummgeschaltet hat. touchend, weil die Seite click unterdrücken kann. */
+    let moved = false;
+    addEventListener('touchstart', () => { moved = false; }, { capture: true, passive: true });
+    addEventListener('touchmove', () => { moved = true; }, { capture: true, passive: true });
+    let until = 0;
+    const tap = e => {
+      if (e.type === 'touchend' && moved) return;
+      const v = vid(); if (!v) return;
+      if (!waiting && Date.now() > until) { tapAt = Date.now(); return; }
+      if (waiting) { waiting = false; until = Date.now() + 700; }
+      const go = () => { if (v.muted) mute(v, false); if (v.paused) v.play().catch(() => {}); };
+      mute(v, false); v.play().catch(() => {});
+      [60, 250, 600].forEach(t => setTimeout(go, t));
+      setTimeout(() => { if (v.muted || v.paused) { waiting = true; mute(v, true); v.play().catch(() => {}); tell('tippen'); } else tell('an'); }, 800);
+    };
+    addEventListener('touchend', tap, true); addEventListener('click', tap, true);
+    const look = () => document.querySelectorAll('video').forEach(hook);
     new MutationObserver(look).observe(document, { childList: true, subtree: true }); look();
   }
 
