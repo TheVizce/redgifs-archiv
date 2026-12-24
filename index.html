@@ -652,7 +652,7 @@ function showClip(){
   const v = cur(); if (!v) return closePlayer();
   cancelAnimationFrame(P.raf); $('#prog').style.width = 0; P.t0 = 0; P.seen.add(v.id);
   const f = document.createElement('iframe');
-  f.name = 'clip-archiv'; f.src = `https://www.redgifs.com/ifr/${encodeURIComponent(v.id)}#clip-archiv`;   // Kennung für das Browserskript (Ton)
+  f.name = 'clip-archiv-player'; f.src = `https://www.redgifs.com/ifr/${encodeURIComponent(v.id)}`;   // Kennung für das Browserskript (Ton)
   f.allow = 'autoplay; fullscreen; encrypted-media; picture-in-picture'; f.allowFullscreen = true; f.title = 'RedGifs-Player';
   f.onload = () => { if (f.isConnected) { P.t0 = performance.now(); tick(); } };
   soundState(''); $('#stage').replaceChildren(f); drawPlayer();
@@ -726,7 +726,7 @@ addEventListener('keydown', e => {
 });
 
 /* ---------- Verbindung zum Tampermonkey-Skript ---------- */
-const NEED = '1.3', oldScript = () => !!bridge && cmp(bridge, NEED) < 0;
+const NEED = '1.4', oldScript = () => !!bridge && cmp(bridge, NEED) < 0;
 const waiting = new Map(); let ready = false, pend = null;
 addEventListener('message', e => {
   const d = e.data; if (e.source !== window || e.origin !== location.origin || !d || typeof d !== 'object') return;

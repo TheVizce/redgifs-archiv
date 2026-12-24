@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Clip-Archiv für RedGifs
 // @namespace    https://thevizce.github.io/
-// @version      1.3
+// @version      1.4
 // @description  Merkt Videos auf redgifs.com vor und übergibt sie ans eigene Clip-Archiv. Liest nur, ändert nichts am Konto.
 // @author       TheVizce
 // @match        https://www.redgifs.com/*

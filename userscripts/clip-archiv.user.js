@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Clip-Archiv für RedGifs
 // @namespace    https://thevizce.github.io/
-// @version      1.3
+// @version      1.4
 // @description  Merkt Videos auf redgifs.com vor und übergibt sie ans eigene Clip-Archiv. Liest nur, ändert nichts am Konto.
 // @author       TheVizce
 // @match        https://www.redgifs.com/*
@@ -19,7 +19,7 @@
 
 (function () {
   'use strict';
-  const VERSION = '1.3', BOX = 'outbox';
+  const VERSION = '1.4', BOX = 'outbox';
   // Nur diese lesenden Endpunkte werden für das Archiv abgefragt
   const ALLOWED = /^https:\/\/api\.redgifs\.com\/v2\/(auth\/temporary|gifs\/search|gifs\/[a-z0-9]+|gifs|users\/[\w.%-]+\/search|search\/suggest)(\?|$)/;
   // Nur GM.* (Promises): läuft in Tampermonkey und in der iPhone-App „Userscripts“
@@ -34,8 +34,8 @@
       created: g.createDate || 0, audio: typeof g.hasAudio === 'boolean' ? g.hasAudio : undefined, thumb: g.urls.thumbnail || g.urls.poster || '' };
   }
 
-  // Im großen Player des Archivs (Kennung im Link): Ton merken. Alle anderen eingebetteten Seiten in Ruhe lassen.
-  if (window.top !== window) { if (location.pathname.startsWith('/ifr/') && (window.name === 'clip-archiv' || location.hash === '#clip-archiv')) embedSide(); return; }
+  // Im großen Player des Archivs (Kennung im Fensternamen): Ton merken. Alle anderen eingebetteten Seiten in Ruhe lassen.
+  if (window.top !== window) { if (location.pathname.startsWith('/ifr/') && window.name === 'clip-archiv-player') embedSide(); return; }
   if (location.pathname.startsWith('/ifr/')) return;
   if (location.hostname === 'thevizce.github.io') return archiveSide();
   siteSide();
@@ -44,14 +44,17 @@
   async function embedSide() {
     const tell = state => window.parent.postMessage({ rga: 'ton', v: VERSION, state }, 'https://thevizce.github.io');
     tell('da');
-    let sound = true, tapAt = 0, waiting = false, tries = 0, own = 0;
+    let sound = true, tapAt = 0, waiting = false, tries = 0, own = 0, until = 0;
     try { sound = (await GM.getValue('sound', true)) !== false; } catch (e) {}
+    // Safari (und alles am iPhone) hält ein Video an, wenn der Ton ohne Antippen angeht. Dort gar nicht erst versuchen.
+    const ua = navigator.userAgent, needTap = /iP(hone|ad|od)/.test(ua) || (/Safari\//.test(ua) && !/Chrome|Chromium|Edg|Android/.test(ua));
     const vid = () => { const l = [...document.querySelectorAll('video')]; return l.find(v => !v.paused) || l[0]; };
     const mute = (v, m) => { own = Date.now(); v.muted = m; if (!m && !v.volume) v.volume = 1; };
     async function on(v) {
       if (!sound) return tell('aus');
       if (!v.muted) return tell('an');
-      if (waiting) return;
+      if (waiting || Date.now() < until) return;
+      if (needTap) { waiting = true; return tell('tippen'); }
       mute(v, false);
       try { await v.play(); if (v.paused || v.muted) throw 0; tell('an'); }
       catch (e) { waiting = true; mute(v, true); v.play().catch(() => {}); tell('tippen'); }   // Safari verlangt ein Antippen im Video
@@ -65,14 +68,13 @@
         if (Date.now() - tapAt < 1000) { waiting = false; sound = !v.muted; GM.setValue('sound', sound); tell(sound ? 'an' : 'aus'); }
         else if (v.muted && ++tries < 4) on(v);                                // Seite hat selbst wieder stummgeschaltet
       });
-      if (!v.paused) on(v);
+      if (!v.paused || needTap) on(v);
     }
     /* Ein Tipp irgendwo aufs Video genügt. Ton noch im Antippen selbst einschalten (Safari gibt nur dann frei),
        danach nachsehen, ob die Seite auf denselben Tipp hin pausiert oder wieder stummgeschaltet hat. touchend, weil die Seite click unterdrücken kann. */
     let moved = false;
     addEventListener('touchstart', () => { moved = false; }, { capture: true, passive: true });
     addEventListener('touchmove', () => { moved = true; }, { capture: true, passive: true });
-    let until = 0;
     const tap = e => {
       if (e.type === 'touchend' && moved) return;
       const v = vid(); if (!v) return;
