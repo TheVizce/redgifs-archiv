@@ -1,19 +1,17 @@
 // ==UserScript==
 // @name         Clip-Archiv für RedGifs
 // @namespace    https://thevizce.github.io/
-// @version      1.1
+// @version      1.2
 // @description  Merkt Videos auf redgifs.com vor und übergibt sie ans eigene Clip-Archiv. Liest nur, ändert nichts am Konto.
 // @author       TheVizce
 // @match        https://www.redgifs.com/*
 // @match        https://thevizce.github.io/redgifs-archiv/*
-// @exclude      https://www.redgifs.com/ifr/*
 // @grant        GM.getValue
 // @grant        GM.setValue
 // @grant        GM.xmlHttpRequest
 // @grant        unsafeWindow
 // @connect      api.redgifs.com
 // @run-at       document-start
-// @noframes
 // @homepageURL  https://github.com/TheVizce/redgifs-archiv
 // @updateURL    https://raw.githubusercontent.com/TheVizce/redgifs-archiv/main/userscripts/clip-archiv.user.js
 // @downloadURL  https://raw.githubusercontent.com/TheVizce/redgifs-archiv/main/userscripts/clip-archiv.user.js
@@ -21,7 +19,7 @@
 
 (function () {
   'use strict';
-  const VERSION = '1.1', BOX = 'outbox';
+  const VERSION = '1.2', BOX = 'outbox';
   // Nur diese lesenden Endpunkte werden für das Archiv abgefragt
   const ALLOWED = /^https:\/\/api\.redgifs\.com\/v2\/(auth\/temporary|gifs\/search|gifs\/[a-z0-9]+|gifs|users\/[\w.%-]+\/search|search\/suggest)(\?|$)/;
   // Nur GM.* (Promises): läuft in Tampermonkey und in der iPhone-App „Userscripts“
@@ -36,8 +34,41 @@
       created: g.createDate || 0, audio: typeof g.hasAudio === 'boolean' ? g.hasAudio : undefined, thumb: g.urls.thumbnail || g.urls.poster || '' };
   }
 
+  // Im großen Player des Archivs (Kennung im Link): Ton merken. Alle anderen eingebetteten Seiten in Ruhe lassen.
+  if (window.top !== window) { if (location.pathname.startsWith('/ifr/') && location.hash === '#clip-archiv') embedSide(); return; }
+  if (location.pathname.startsWith('/ifr/')) return;
   if (location.hostname === 'thevizce.github.io') return archiveSide();
   siteSide();
+
+  /* ---------- Im eingebetteten Player: Ton wie zuletzt gewählt ---------- */
+  async function embedSide() {
+    let sound = (await GM.getValue('sound', true)) !== false, tapAt = 0, waiting = false, tries = 0, own = false;
+    const vid = () => document.querySelector('video');
+    const mute = (v, m) => { own = true; v.muted = m; if (!m && !v.volume) v.volume = 1; setTimeout(() => { own = false; }, 80); };
+    async function on(v) {
+      if (!sound || !v || !v.muted || waiting) return;
+      mute(v, false);
+      try { await v.play(); if (v.paused) throw 0; }
+      catch (e) { waiting = true; mute(v, true); v.play().catch(() => {}); }   // Browser verlangt erst ein Antippen
+    }
+    function hook(v) {
+      if (v.dataset.clipTon) return; v.dataset.clipTon = '1';
+      v.addEventListener('playing', () => on(v));
+      v.addEventListener('volumechange', () => {
+        if (own) return;
+        if (Date.now() - tapAt < 1000) { waiting = false; if (sound === v.muted) { sound = !v.muted; GM.setValue('sound', sound); } }
+        else if (v.muted && ++tries < 4) on(v);                                // Seite hat selbst wieder stummgeschaltet
+      });
+      if (!v.paused) on(v);
+    }
+    // Wartet der Ton aufs Antippen, reicht ein Tipp irgendwo aufs Video. Danach: hat die Seite den Ton schon selbst angemacht?
+    addEventListener('click', () => {
+      tapAt = Date.now(); if (!waiting) return;
+      setTimeout(() => { const v = vid(); if (!v || !waiting) return; waiting = false; if (v.muted) mute(v, false); if (v.paused) v.play().catch(() => {}); }, 0);
+    }, true);
+    const look = () => { const v = vid(); if (v) hook(v); };
+    new MutationObserver(look).observe(document, { childList: true, subtree: true }); look();
+  }
 
   /* ---------- Im Archiv: Vorgemerktes übergeben, Suche weiterleiten ---------- */
   function archiveSide() {

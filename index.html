@@ -170,6 +170,8 @@ const splitTags = s => uniq(String(s || '').split(/[,;\n]/).map(x => x.trim()).f
 const cmp = new Intl.Collator('de', {sensitivity:'base', numeric:true}).compare;
 const byId = new Map();          // id → Video
 let lists = {};                  // Listen-ID → {name}
+let persons = {};                // Personen-ID → {name, alt:[…], accounts:[klein geschrieben], org: Organizer-ID oder ''}
+let skip = {};                   // abgelehnte Vorschläge: Schlüssel → {n:1}
 let SYNC = null, DBH = null, bridge = 0;
 const UI = Object.assign({sort:'added', auto:false, loops:1, secs:20, info:innerWidth > 860, live:true}, readUI());
 function readUI(){ try { return JSON.parse(localStorage.getItem('clipArchiv.ui')) || {}; } catch { return {}; } }
@@ -197,10 +199,11 @@ function write(fn){
   });
 }
 const save = (...vs) => write(s => vs.forEach(v => s.put(v)));
+const saveMetaAll = (vs = []) => write((s, m) => { vs.forEach(v => s.put(v)); m.put(lists, 'lists'); m.put(persons, 'persons'); m.put(skip, 'skip'); });
 const saveLists = () => write((s, m) => m.put(lists, 'lists'));
 const readAll = () => new Promise((res, rej) => {
-  const t = DBH.transaction(['videos','meta']), a = t.objectStore('videos').getAll(), l = t.objectStore('meta').get('lists');
-  t.oncomplete = () => res([a.result, l.result || {}]); t.onerror = () => rej(t.error);
+  const t = DBH.transaction(['videos','meta']), a = t.objectStore('videos').getAll(), [l, p, k] = ['lists', 'persons', 'skip'].map(x => t.objectStore('meta').get(x));
+  t.oncomplete = () => res([a.result, l.result, p.result, k.result]); t.onerror = () => rej(t.error);
 });
 
 /* ---------- Videos prüfen und zusammenführen ---------- */
@@ -222,16 +225,19 @@ function siteData(r){
 /* Vollständiger Datensatz inkl. eigener Angaben (Backup, Sync) */
 function clean(r){
   const s = siteData(r); if (!s) return null;
-  return Object.assign({tags:[]}, s, {my: strs(r.my), lists: strs(r.lists), rating: Math.min(5, Math.round(num(r.rating))), fav: !!r.fav, note: typeof r.note === 'string' ? r.note : '', added: num(r.added) || Date.now(), seen: num(r.seen), gone: !!r.gone});
+  const o = Object.assign({tags:[]}, s, {my: strs(r.my), lists: strs(r.lists), rating: Math.min(5, Math.round(num(r.rating))), fav: !!r.fav, note: typeof r.note === 'string' ? r.note : '', added: num(r.added) || Date.now(), seen: num(r.seen), gone: !!r.gone});
+  // p = zugeordnete Personen, np = trotz Account nicht dabei. Nur setzen, wenn belegt: sonst gälten beim Sync alle Videos als geändert.
+  for (const k of ['p','np']) if (strs(r[k]).length) o[k] = strs(r[k]);
+  return o;
 }
-async function addVideos(raw, listIds, my){
+async function addVideos(raw, listIds, my, pids = []){
   let fresh = 0; const out = [], now = Date.now();
   raw.forEach((r, i) => {
     const s = siteData(r); if (!s) return;
     const old = byId.get(s.id), v = old || clean({id:s.id, added: now - i});
     if (!old) fresh++;
     Object.assign(v, s); v.gone = false;
-    v.lists = uniq([...v.lists, ...listIds]); v.my = uniq([...v.my, ...my]);
+    v.lists = uniq([...v.lists, ...listIds]); v.my = uniq([...v.my, ...my]); pids.forEach(id => addPerson(v, id));
     byId.set(v.id, v); out.push(v);
   });
   const ok = await save(...out); render();
@@ -246,25 +252,91 @@ function parseLinks(text){
   return uniq(ids).filter(okId);
 }
 
+/* ---------- Personen ---------- */
+const norm = x => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+const cleanMap = (m, fn) => { const o = {}; if (m && typeof m === 'object') for (const [k, x] of Object.entries(m)) { const y = k !== '__proto__' && x && typeof x === 'object' && fn(x, k); if (y) o[k] = y; } return o; };
+const cleanPersons = m => cleanMap(m, (x, k) => /^[\w-]+$/.test(k) && typeof x.name === 'string' && x.name.trim() && {name:x.name.trim(), alt:strs(x.alt), accounts:uniq(strs(x.accounts).map(a => a.toLowerCase())), org:typeof x.org === 'string' ? x.org : ''});
+const cleanSkip = m => cleanMap(m, () => ({n:1}));
+const sortedPersons = () => Object.entries(persons).sort((a, b) => cmp(a[1].name, b[1].name));
+let acct = new Map();            // Account → Personen-IDs, aus persons abgeleitet
+function indexPersons(){ acct = new Map(); for (const [id, x] of Object.entries(persons)) for (const a of x.accounts) acct.set(a, [...(acct.get(a) || []), id]); }
+const viaAccount = v => acct.get((v.user || '').toLowerCase()) || [];
+const personsOf = v => uniq([...(v.p || []), ...viaAccount(v).filter(id => !v.np?.includes(id))]).filter(id => persons[id]);
+const namesOf = v => personsOf(v).map(id => persons[id].name);
+function put(v, k, a){ if (a.length) v[k] = uniq(a); else delete v[k]; }
+function addPerson(v, id){ put(v, 'np', (v.np || []).filter(x => x !== id)); if (!personsOf(v).includes(id)) put(v, 'p', [...(v.p || []), id]); }
+function dropPerson(v, id){ put(v, 'p', (v.p || []).filter(x => x !== id)); if (viaAccount(v).includes(id)) put(v, 'np', [...(v.np || []), id]); }
+function findPerson(name){ const n = norm(name), l = Object.entries(persons); return (l.find(([, x]) => norm(x.name) === n) || l.find(([, x]) => x.alt.some(a => norm(a) === n)))?.[0]; }
+function newPerson(x){ const id = 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); persons[id] = Object.assign({name:'', alt:[], accounts:[], org:''}, x); indexPersons(); return id; }
+async function ensurePersons(text){
+  let made = false; const ids = splitTags(text).filter(norm).map(n => findPerson(n) || (made = true, newPerson({name:n}))); if (made) await saveMetaAll(); return uniq(ids);
+}
+const personHints = id => `<datalist id="${id}">${uniq([...Object.values(persons).map(x => x.name), ...org.map(x => x.name)]).sort(cmp).map(n => `<option value="${esc(n)}">`).join('')}</datalist>`;
+
+/* Profile aus dem Organizer: nur lesen, nie anlegen oder ändern */
+let org = [];                    // [{id, name, alt}]
+async function loadOrganizer(){
+  const list = await new Promise(res => {
+    let fresh = false; const r = indexedDB.open('bp-organizer');
+    r.onupgradeneeded = () => { fresh = true; r.transaction.abort(); };   // gibt es hier nicht → nicht anlegen
+    r.onerror = e => { e.preventDefault(); res([]); };
+    r.onsuccess = () => {
+      const d = r.result; if (fresh || !d.objectStoreNames.contains('kv')) { d.close(); return res([]); }
+      const q = d.transaction('kv').objectStore('kv').get('entries');
+      q.onsuccess = () => { d.close(); res(Array.isArray(q.result) ? q.result : []); }; q.onerror = () => { d.close(); res([]); };
+    };
+  });
+  org = list.filter(e => e && e._id && typeof e.Name === 'string' && e.Name.trim()).map(e => ({id:String(e._id), name:e.Name.trim(), alt:uniq(String(e.AKA || '').split(/\s+-\s+|[,;\n]/).map(x => x.trim()).filter(x => x && norm(x) !== norm(e.Name)))}));
+}
+const orgUrl = id => '/b-organizer/#e=' + encodeURIComponent(id);
+
+/* Vorschläge: Account oder RedGifs-Tag heißt wie eine Person oder ein Organizer-Profil. Zugeordnet wird erst nach Bestätigung. */
+function suggestions(){
+  const idx = new Map(), add = (n, t) => { if (norm(n).length < 4) return; const k = norm(n), l = idx.get(k) || []; if (!l.some(x => x.key === t.key)) l.push(t); idx.set(k, l); };
+  const linked = new Map();
+  for (const [id, x] of Object.entries(persons)) { const t = {key:id, pid:id, name:x.name}; [x.name, ...x.alt].forEach(n => add(n, t)); if (x.org) linked.set(x.org, t); }
+  const known = new Set(idx.keys());
+  for (const o of org) for (const n of [o.name, ...o.alt]) {
+    const t = linked.get(o.id); if (t) { add(n, t); continue; }
+    // Einzelne Wörter aus dem Organizer (Vornamen) sind als Tag zu mehrdeutig
+    if (!known.has(norm(n)) && /\S\s+\S/.test(n)) add(n, {key:'o:' + o.id, org:o, name:o.name});
+  }
+  const out = new Map();
+  const hit = (kind, text, v) => { for (const t of idx.get(norm(text)) || []) {
+    if (t.pid && (v.np?.includes(t.pid) || personsOf(v).includes(t.pid))) continue;
+    const key = `${kind}:${kind === 'a' ? text.toLowerCase() : norm(text)}:${t.key}`; if (skip[key]) continue;
+    const g = out.get(key) || {key, kind, text, t, ids:[]}; if (!g.ids.includes(v.id)) g.ids.push(v.id); out.set(key, g);
+  } };
+  for (const v of byId.values()) { if (v.user) hit('a', v.user, v); v.tags.forEach(t => hit('t', t, v)); }
+  return [...out.values()].sort((a, b) => a.kind.localeCompare(b.kind) || b.ids.length - a.ids.length);
+}
+async function acceptSuggestion(g){
+  const id = g.t.pid || newPerson({name:g.t.org.name, alt:g.t.org.alt.slice(), org:g.t.org.id}); let vs = [];
+  if (g.kind === 'a') { persons[id].accounts = uniq([...persons[id].accounts, g.text.toLowerCase()]); indexPersons(); }
+  else { vs = g.ids.map(i => byId.get(i)).filter(Boolean); vs.forEach(v => addPerson(v, id)); }
+  return saveMetaAll(vs);
+}
+
 /* ---------- Filter ---------- */
-const F = {q:'', view:'all', lists:new Map(), my:new Map(), tags:new Map(), users:new Map(), rating:0, shape:'', audio:'', len:''};
-const find = {tags:'', users:''};
+const F = {q:'', view:'all', pers:new Map(), lists:new Map(), my:new Map(), tags:new Map(), users:new Map(), rating:0, shape:'', audio:'', len:''};
+const find = {pers:'', tags:'', users:''};
 const sel = new Set(); let selMode = false, shown = [], limit = 0;
 function match(v, words){
   if (F.view === 'fav' && !v.fav) return false;
   if (F.view === 'unseen' && v.seen) return false;
   if (F.view === 'unsorted' && (v.lists.length || v.my.length)) return false;
   if (F.view === 'gone' && !v.gone) return false;
+  const ps = personsOf(v); if (F.view === 'noperson' && ps.length) return false;
   if (v.rating < F.rating) return false;
   if (F.shape && (!v.w || (v.w > v.h ? 'l' : 'p') !== F.shape)) return false;
   if (F.audio && (typeof v.audio !== 'boolean' || (v.audio ? '1' : '0') !== F.audio)) return false;
   if (F.len) { if (!v.dur) return false; const l = v.dur < 15 ? 's' : v.dur <= 40 ? 'm' : 'x'; if (l !== F.len) return false; }
-  for (const [m, has] of [[F.lists, x => v.lists.includes(x)], [F.my, x => v.my.includes(x)], [F.tags, x => v.tags.includes(x)]])
+  for (const [m, has] of [[F.pers, x => ps.includes(x)], [F.lists, x => v.lists.includes(x)], [F.my, x => v.my.includes(x)], [F.tags, x => v.tags.includes(x)]])
     for (const [k, want] of m) if (has(k) !== want) return false;
   let any = false, hit = false;
   for (const [k, want] of F.users) { if (want) { any = true; if (v.user === k) hit = true; } else if (v.user === k) return false; }
   if (any && !hit) return false;
-  if (words.length) { const h = [v.id, v.user, v.note, ...v.tags, ...v.my, ...v.lists.map(l => lists[l]?.name)].join(' ').toLowerCase(); if (!words.every(w => h.includes(w))) return false; }
+  if (words.length) { const h = [...ps.flatMap(i => [persons[i].name, ...persons[i].alt]), v.id, v.user, v.note, ...v.tags, ...v.my, ...v.lists.map(l => lists[l]?.name)].join(' ').toLowerCase(); if (!words.every(w => h.includes(w))) return false; }
   return true;
 }
 const SORTS = {
@@ -284,18 +356,21 @@ function render(){
 /* ---------- Seitenleiste ---------- */
 function counts(get){ const c = new Map(); for (const v of byId.values()) for (const k of get(v)) if (k) c.set(k, (c.get(k) || 0) + 1); return c; }
 function facet(kind, key, label, n){ const s = F[kind].get(key); return `<button class="f ${s === true ? 'on' : s === false ? 'not' : ''}" data-f="${kind}" data-k="${esc(key)}"><span>${esc(label)}</span><span class="n">${n}</span></button>`; }
+const FACET = {pers:[personsOf, 15], tags:[v => v.tags, 25], users:[v => [v.user], 15]};
 function facetList(kind, c, max){
+  const nm = k => kind === 'pers' ? persons[k]?.name || '' : k;
   const q = (find[kind] || '').toLowerCase();
-  const all = [...c].filter(([k]) => !q || k.toLowerCase().includes(q)).sort((a,b) => (F[kind].has(b[0]) - F[kind].has(a[0])) || b[1] - a[1] || cmp(a[0], b[0]));
-  return all.slice(0, max).map(([k, n]) => facet(kind, k, k, n)).join('') + (all.length > max ? `<div class="sub">${all.length - max} weitere über die Suche</div>` : '');
+  const all = [...c].filter(([k]) => !q || nm(k).toLowerCase().includes(q)).sort((a,b) => (F[kind].has(b[0]) - F[kind].has(a[0])) || b[1] - a[1] || cmp(nm(a[0]), nm(b[0])));
+  return all.slice(0, max).map(([k, n]) => facet(kind, k, nm(k), n)).join('') + (all.length > max ? `<div class="sub">${all.length - max} weitere über die Suche</div>` : '');
 }
 function opts(o, cur){ return Object.entries(o).map(([k, t]) => `<option value="${k}" ${String(cur) === k ? 'selected' : ''}>${t}</option>`).join(''); }
 function renderSide(){
-  const all = [...byId.values()], lc = counts(v => v.lists), mc = counts(v => v.my), tc = counts(v => v.tags), uc = counts(v => [v.user]);
-  const views = {all:['Alle', all.length], fav:['Favoriten', all.filter(v => v.fav).length], unseen:['Noch nicht gesehen', all.filter(v => !v.seen).length], unsorted:['Unsortiert', all.filter(v => !v.lists.length && !v.my.length).length]};
+  const all = [...byId.values()], pc = counts(personsOf), ns = suggestions().length, lc = counts(v => v.lists), mc = counts(v => v.my), tc = counts(v => v.tags), uc = counts(v => [v.user]);
+  const views = {all:['Alle', all.length], fav:['Favoriten', all.filter(v => v.fav).length], unseen:['Noch nicht gesehen', all.filter(v => !v.seen).length], unsorted:['Unsortiert', all.filter(v => !v.lists.length && !v.my.length).length], noperson:['Ohne Person', all.filter(v => !personsOf(v).length).length]};
   const gone = all.filter(v => v.gone).length; if (gone || F.view === 'gone') views.gone = ['Nicht mehr verfügbar', gone];
   const y = $('#side').scrollTop;
   $('#side').innerHTML = Object.entries(views).map(([k, [t, n]]) => `<button class="f ${F.view === k ? 'on' : ''}" data-view="${k}"><span>${t}</span><span class="n">${n}</span></button>`).join('')
+   + `<h3>Personen <button data-a="persons">Verwalten</button></h3>` + (ns ? `<button class="chip on" data-a="sugg" style="margin-bottom:6px">${ns} ${ns === 1 ? 'Vorschlag' : 'Vorschläge'} prüfen</button>` : '') + (pc.size > 15 ? `<input class="find" data-find="pers" type="search" placeholder="Person suchen" aria-label="Person suchen" value="${esc(find.pers)}">` : '') + `<div id="fl-pers">${facetList('pers', pc, 15) || '<div class="sub">Noch niemand zugeordnet</div>'}</div>`
    + `<h3>Listen <button data-a="lists">Verwalten</button></h3>` + (Object.entries(lists).sort((a,b) => cmp(a[1].name, b[1].name)).map(([id, l]) => facet('lists', id, l.name, lc.get(id) || 0)).join('') || '<div class="sub">Noch keine Listen</div>')
    + `<h3>Eigene Tags</h3>` + (facetList('my', mc, 60) || '<div class="sub">Noch keine eigenen Tags</div>')
    + `<h3>Eigenschaften</h3><select data-s="rating" aria-label="Bewertung">${opts({0:'Jede Bewertung',1:'Ab 1 Stern',2:'Ab 2 Sternen',3:'Ab 3 Sternen',4:'Ab 4 Sternen',5:'5 Sterne'}, F.rating)}</select>`
@@ -312,14 +387,16 @@ $('#side').addEventListener('click', e => {
   if (b.dataset.view) { F.view = b.dataset.view; render(); }
   else if (b.dataset.f) { const m = F[b.dataset.f], k = b.dataset.k, s = m.get(k); s === undefined ? m.set(k, true) : s ? m.set(k, false) : m.delete(k); render(); }
   else if (b.dataset.a === 'lists') listsDialog();
+  else if (b.dataset.a === 'persons') personsDialog();
+  else if (b.dataset.a === 'sugg') suggestDialog();
 });
 $('#side').addEventListener('change', e => { const k = e.target.dataset.s; if (k) { F[k] = k === 'rating' ? +e.target.value : e.target.value; render(); } });
-$('#side').addEventListener('input', e => { const k = e.target.dataset.find; if (k) { find[k] = e.target.value; $('#fl-' + k).innerHTML = facetList(k, counts(k === 'tags' ? v => v.tags : v => [v.user]), k === 'tags' ? 25 : 15); } });
+$('#side').addEventListener('input', e => { const k = e.target.dataset.find; if (k) { find[k] = e.target.value; $('#fl-' + k).innerHTML = facetList(k, counts(FACET[k][0]), FACET[k][1]); } });
 $('#navbtn').onclick = () => document.body.classList.add('nav');
 $('#shade').onclick = () => document.body.classList.remove('nav');
 let qT; $('#q').oninput = e => { clearTimeout(qT); qT = setTimeout(() => { F.q = e.target.value; render(); }, 120); };
-function resetFilters(){ Object.assign(F, {q:'', view:'all', rating:0, shape:'', audio:'', len:''}); for (const k of ['lists','my','tags','users']) F[k].clear(); $('#q').value = ''; render(); }
-const filtered = () => F.q || F.view !== 'all' || F.rating || F.shape || F.audio || F.len || F.lists.size || F.my.size || F.tags.size || F.users.size;
+function resetFilters(){ Object.assign(F, {q:'', view:'all', rating:0, shape:'', audio:'', len:''}); for (const k of ['pers','lists','my','tags','users']) F[k].clear(); $('#q').value = ''; render(); }
+const filtered = () => F.q || F.view !== 'all' || F.rating || F.shape || F.audio || F.len || F.pers.size || F.lists.size || F.my.size || F.tags.size || F.users.size;
 
 /* ---------- Raster ---------- */
 function renderBar(){
@@ -329,15 +406,15 @@ function renderBar(){
    <button data-a="sel" class="${selMode ? 'on' : ''}">Auswählen</button><button data-live></button><span class="muted">${shown.length} ${shown.length === 1 ? 'Video' : 'Videos'}</span>${filtered() ? '<button class="chip" data-a="reset">Filter zurücksetzen ✕</button>' : ''}`;
   liveButtons();
   const b = $('#bulk'); b.hidden = !selMode;
-  b.innerHTML = `<b>${sel.size} ausgewählt</b><button data-a="all">Alle ${shown.length}</button><button data-a="edit" ${sel.size ? '' : 'disabled'}>Listen &amp; Tags</button><button class="danger" data-a="del" ${sel.size ? '' : 'disabled'}>Löschen</button><button data-a="sel">Fertig</button>`;
+  b.innerHTML = `<b>${sel.size} ausgewählt</b><button data-a="all">Alle ${shown.length}</button><button data-a="edit" ${sel.size ? '' : 'disabled'}>Bearbeiten</button><button class="danger" data-a="del" ${sel.size ? '' : 'disabled'}>Löschen</button><button data-a="sel">Fertig</button>`;
 }
 const fmt = s => s ? `${Math.floor(s / 60)}:${String(Math.round(s % 60) % 60).padStart(2,'0')}` : '';
 const label = v => v.user || v.id;
 function card(v){
-  const names = [...v.lists.map(l => lists[l]?.name).filter(Boolean), ...v.my];
+  const who = namesOf(v).join(', '), names = [...(who && v.user ? [v.user] : []), ...v.lists.map(l => lists[l]?.name).filter(Boolean), ...v.my];
   return `<div class="card ${sel.has(v.id) ? 'sel' : ''} ${v.gone ? 'gone' : ''}" data-id="${esc(v.id)}"><button class="th" data-a="open" aria-label="${esc(label(v))} ${selMode ? 'auswählen' : 'abspielen'}"><span class="ph">${esc(v.id)}</span>${v.thumb ? `<img loading="lazy" alt="" src="${esc(v.thumb)}" style="position:relative">` : ''}${v.gone ? '<span class="b">Nicht mehr verfügbar</span>' : v.dur ? `<span class="b">${fmt(v.dur)}${v.audio ? ' ♪' : ''}</span>` : ''}</button>
   <button class="star ${v.fav ? 'on' : ''}" data-a="fav" aria-label="Favorit" aria-pressed="${v.fav}">${v.fav ? '★' : '☆'}</button>
-  <div class="meta"><b>${esc(label(v))}</b>${v.rating ? `<span style="color:var(--gold)">${v.rating}★</span>` : ''}<button data-a="edit" aria-label="Bearbeiten">⋯</button></div><div class="sub">${esc((names.length ? names : v.tags).join(', ')) || '&nbsp;'}</div></div>`;
+  <div class="meta"><b>${esc(who || label(v))}</b>${v.rating ? `<span style="color:var(--gold)">${v.rating}★</span>` : ''}<button data-a="edit" aria-label="Bearbeiten">⋯</button></div><div class="sub">${esc((names.length ? names : v.tags).join(', ')) || '&nbsp;'}</div></div>`;
 }
 function renderGrid(){
   if (!byId.size) { $('#grid').style.display = 'block'; $('#grid').innerHTML = `<div class="empty"><h2>Noch keine Videos im Archiv</h2><p>Such auf RedGifs nach Creator oder Thema und übernimm, was dir gefällt. Oder füge kopierte Links ein, auch viele auf einmal.</p><p>Für die Suche brauchst du das <a href="userscripts/clip-archiv.user.js">Browserskript</a> (PC: Tampermonkey, iPhone: Safari mit der App „Userscripts“). Damit kannst du Videos auch direkt auf RedGifs vormerken.</p><div class="row"><button class="primary" data-a="disc">RedGifs durchsuchen</button><button data-a="add">Links einfügen</button></div></div>`; return; }
@@ -413,18 +490,20 @@ const tagHints = () => `<datalist id="tl">${[...counts(v => v.my).keys()].sort(c
 
 function addDialog(){
   dialog(`<h2>Videos hinzufügen</h2><textarea id="lt" rows="6" placeholder="https://www.redgifs.com/watch/…&#10;Mehrere Links in beliebigem Text sind okay" aria-label="RedGifs-Links"></textarea><div id="lc0" class="sub" style="margin-top:6px">Noch keine Links erkannt</div>
+   <h4>Personen (mit Komma trennen)</h4><input id="pf" style="width:100%" list="pl" autocomplete="off">${personHints('pl')}
    <h4>In Listen</h4>${listChecks(id => F.lists.get(id) === true)}<h4>Eigene Tags (mit Komma trennen)</h4><input id="lg" style="width:100%" list="tl">${tagHints()}
    <div class="row foot"><button data-x>Abbrechen</button><button class="primary" id="ok" disabled>Hinzufügen</button></div>`);
   const ta = $('#lt'); let ids = [];
   ta.oninput = () => { ids = parseLinks(ta.value); const old = ids.filter(i => byId.has(i)).length; $('#lc0').textContent = ids.length ? `${ids.length} erkannt${old ? `, davon ${old} schon im Archiv` : ''}` : 'Noch keine Links erkannt'; $('#ok').disabled = !ids.length; };
   ta.focus();
-  $('#ok').onclick = async () => { $('#ok').disabled = true; const my = splitTags($('#lg').value); if (await addVideos(ids.map(id => ({id})), await chosenLists(), my)) { dlg.close(); if (bridge) fetchInfos(ids); } else $('#ok').disabled = false; };
+  $('#ok').onclick = async () => { $('#ok').disabled = true; const my = splitTags($('#lg').value); if (await addVideos(ids.map(id => ({id})), await chosenLists(), my, await ensurePersons($('#pf').value))) { dlg.close(); if (bridge) fetchInfos(ids); } else $('#ok').disabled = false; };
 }
 /* fromScript: Vorgemerktes aus dem Browserskript (muss bestätigt werden), sonst Treffer der Suche */
 function importDialog(items, fromScript, done){
   items = items.map(siteData).filter(Boolean);
   dialog(`<h2>${items.length} ${fromScript ? (items.length === 1 ? 'vorgemerktes ' : 'vorgemerkte ') : ''}${items.length === 1 ? 'Video' : 'Videos'}${fromScript ? '' : ' hinzufügen'}</h2><div class="row" style="margin-bottom:8px"><button id="tg">Alle / keine</button><span class="muted" id="cn"></span></div>
    <div class="pick">${items.map((v, i) => `<label class="${byId.has(v.id) ? 'old' : ''}"><input type="checkbox" data-i="${i}" checked>${v.thumb ? `<img loading="lazy" alt="" src="${esc(v.thumb)}">` : ''}<div><b>${esc(label(v))}</b> ${byId.has(v.id) ? '<span class="muted">schon im Archiv</span>' : ''}<div class="sub">${esc((v.tags || []).join(', '))}</div></div></label>`).join('')}</div>
+   <h4>Personen (mit Komma trennen)</h4><input id="pf" style="width:100%" list="pl" autocomplete="off">${personHints('pl')}
    <h4>In Listen</h4>${listChecks(() => false)}<h4>Eigene Tags (mit Komma trennen)</h4><input id="lg" style="width:100%" list="tl">${tagHints()}
    <div class="row foot">${fromScript ? '<button class="danger" id="no">Alle verwerfen</button><button data-x>Später</button>' : '<button data-x>Abbrechen</button>'}<button class="primary" id="ok">Übernehmen</button></div>`);
   const boxes = [...dlg.querySelectorAll('[data-i]')], upd = () => { const n = boxes.filter(b => b.checked).length; $('#cn').textContent = `${n} ausgewählt`; $('#ok').disabled = !n; };
@@ -432,13 +511,14 @@ function importDialog(items, fromScript, done){
   $('#tg').onclick = () => { const on = !boxes.every(b => b.checked); boxes.forEach(b => b.checked = on); upd(); };
   const ack = () => { if (!fromScript) return; const done = new Set(items.map(v => v.id)); pend = pend?.filter(x => !done.has(String(x?.id).toLowerCase())); if (!pend?.length) pend = null; window.postMessage({rga:'ack', ids: items.map(v => v.id)}, location.origin); };
   if (fromScript) $('#no').onclick = () => { if (confirm('Alle vorgemerkten Videos verwerfen?')) { ack(); dlg.close(); } };
-  $('#ok').onclick = async () => { $('#ok').disabled = true; const take = boxes.filter(b => b.checked).map(b => items[b.dataset.i]), miss = take.filter(v => !v.user || !v.thumb).map(v => v.id); if (await addVideos(take, await chosenLists(), splitTags($('#lg').value))) { ack(); dlg.close(); done?.(); if (bridge && miss.length) fetchInfos(miss); } else upd(); };
+  $('#ok').onclick = async () => { $('#ok').disabled = true; const take = boxes.filter(b => b.checked).map(b => items[b.dataset.i]), miss = take.filter(v => !v.user || !v.thumb).map(v => v.id); if (await addVideos(take, await chosenLists(), splitTags($('#lg').value), await ensurePersons($('#pf').value))) { ack(); dlg.close(); done?.(); if (bridge && miss.length) fetchInfos(miss); } else upd(); };
 }
 function editDialog(vs){
   if (!vs.length) return;
   const one = vs.length === 1 ? vs[0] : null;
   const st = id => { const n = vs.filter(v => v.lists.includes(id)).length; return n === vs.length ? 1 : n ? 2 : 0; };
-  dialog(`<h2>${one ? esc(label(one)) : vs.length + ' Videos bearbeiten'}</h2><h4 style="margin-top:0">Listen</h4>${listChecks(id => st(id) === 1)}
+  dialog(`<h2>${one ? esc(label(one)) : vs.length + ' Videos bearbeiten'}</h2><h4 style="margin-top:0">${one ? 'Personen' : 'Personen ergänzen'} (mit Komma trennen)</h4><input id="pf" style="width:100%" list="pl" autocomplete="off" value="${one ? esc(namesOf(one).join(', ')) : ''}">${personHints('pl')}
+   ${one ? '' : '<h4>Personen entfernen</h4><input id="pr" style="width:100%" list="pl" autocomplete="off">'}<h4>Listen</h4>${listChecks(id => st(id) === 1)}
    <h4>${one ? 'Eigene Tags' : 'Eigene Tags ergänzen'} (mit Komma trennen)</h4><input id="lg" style="width:100%" list="tl" value="${one ? esc(one.my.join(', ')) : ''}">${tagHints()}
    ${one ? `<h4>Notiz</h4><textarea id="nt" rows="3">${esc(one.note)}</textarea>` : `<h4>Eigene Tags entfernen</h4><input id="lr" style="width:100%" list="tl">`}
    <div class="row foot">${one ? '<button class="danger" id="de">Löschen</button><span class="sp"></span>' : ''}<button data-x>Abbrechen</button><button class="primary" id="ok">Speichern</button></div>`);
@@ -446,10 +526,11 @@ function editDialog(vs){
   dlg.querySelectorAll('#lc input').forEach(b => { b.indeterminate = st(b.value) === 2; b.onchange = () => touched.add(b.value); });
   if (one) $('#de').onclick = async () => { if (await remove([one.id])) dlg.close(); };
   $('#ok').onclick = async () => {
-    const on = new Set(checked()), extra = await ensureList($('#nl').value), t = splitTags($('#lg').value), rm = one ? [] : splitTags($('#lr').value);
+    const on = new Set(checked()), extra = await ensureList($('#nl').value), t = splitTags($('#lg').value), rm = one ? [] : splitTags($('#lr').value), ps = await ensurePersons($('#pf').value), pr = one ? [] : splitTags($('#pr').value).map(findPerson).filter(Boolean);
     // Objekte frisch holen: ein Sync kann sie inzwischen ersetzt haben
     const cur = vs.map(v => byId.get(v.id)).filter(Boolean);
     for (const v of cur) {
+      (one ? personsOf(v).filter(id => !ps.includes(id)) : pr).forEach(id => dropPerson(v, id)); ps.forEach(id => addPerson(v, id));
       v.lists = uniq([...v.lists.filter(l => !touched.has(l) || on.has(l)), ...[...touched].filter(l => on.has(l)), ...(extra ? [extra] : [])]);
       v.my = one ? t : uniq([...v.my, ...t]).filter(x => !rm.includes(x)); if (one) v.note = $('#nt').value.trim();
     }
@@ -467,19 +548,72 @@ function listsDialog(){
     await write((s, m) => { vs.forEach(v => s.put(v)); m.put(lists, 'lists'); }); render(); listsDialog();
   });
 }
+function personsDialog(q = ''){
+  const n = counts(personsOf);
+  dialog(`<h2>Personen</h2><div class="row"><input id="ps" type="search" placeholder="Person suchen" aria-label="Person suchen" value="${esc(q)}" style="flex:1"><button id="pg">Vorschläge</button></div><div class="menu" id="pls" style="margin:10px 0"></div>
+   <div class="row"><input id="np" list="pl" placeholder="Neue Person" aria-label="Neue Person" style="flex:1" maxlength="80" autocomplete="off">${personHints('pl')}<button id="mk">Anlegen</button></div><div class="row foot"><button class="primary" data-x>Fertig</button></div>`);
+  const draw = () => { const t = norm($('#ps').value), l = sortedPersons().filter(([, x]) => !t || [x.name, ...x.alt, ...x.accounts].some(a => norm(a).includes(t))); $('#pls').innerHTML = l.slice(0, 80).map(([id, x]) => `<button class="row" data-p1="${esc(id)}"><b style="flex:1">${esc(x.name)}</b><span class="muted">${n.get(id) || 0}</span></button>`).join('') + (l.length > 80 ? `<div class="sub">${l.length - 80} weitere über die Suche</div>` : '') || '<p class="muted">Noch keine Personen.</p>'; };
+  draw(); $('#ps').oninput = draw; $('#pg').onclick = suggestDialog;
+  $('#pls').onclick = e => { const b = e.target.closest('[data-p1]'); if (b) personDialog(b.dataset.p1); };
+  $('#mk').onclick = async () => { const [id] = await ensurePersons($('#np').value); if (id) { render(); personDialog(id); } };
+}
+function personDialog(id){
+  const x = persons[id]; if (!x) return personsDialog();
+  const names = [x.name, ...x.alt].map(norm), cand = x.org ? [] : org.filter(o => [o.name, ...o.alt].some(n => names.includes(norm(n)))).slice(0, 5), count = [...byId.values()].filter(v => personsOf(v).includes(id)).length;
+  dialog(`<h2>${esc(x.name)}</h2><p class="muted" style="margin:0">${count} ${count === 1 ? 'Video' : 'Videos'} im Archiv</p><h4>Name</h4><input id="p1" style="width:100%" maxlength="80" value="${esc(x.name)}"><h4>Andere Schreibweisen (mit Komma trennen)</h4><input id="p2" style="width:100%" value="${esc(x.alt.join(', '))}">
+   <h4>RedGifs-Accounts dieser Person (mit Komma trennen)</h4><input id="p3" style="width:100%" autocapitalize="off" autocomplete="off" value="${esc(x.accounts.join(', '))}"><div class="sub" style="white-space:normal;margin-top:4px">Alle Videos dieser Accounts werden automatisch zugeordnet, auch künftige.</div>
+   <h4>Organizer</h4>${x.org ? `<div class="row"><a href="${esc(orgUrl(x.org))}" target="_blank" rel="noopener">Profil öffnen</a><button id="ou">Verknüpfung lösen</button></div>` : cand.length ? `<div class="row">${cand.map(o => `<button data-ol="${esc(o.id)}">Mit „${esc(o.name)}“ verknüpfen</button>`).join('')}</div>` : `<div class="sub" style="white-space:normal">${org.length ? 'Kein Profil mit diesem Namen gefunden.' : 'Auf diesem Gerät sind keine Organizer-Daten geladen. Öffne den Organizer hier einmal.'}</div>`}
+   <h4>Ansehen</h4><div class="row"><button id="pv" ${count ? '' : 'disabled'}>Videos im Archiv</button><button id="pw">Auf RedGifs suchen</button></div>
+   <div class="row foot"><button class="danger" id="pd">Löschen</button><span class="sp"></span><button id="pb">Zurück</button><button class="primary" id="ok">Speichern</button></div>`);
+  const relink = async o => { x.org = o ? o.id : ''; if (o) x.alt = uniq([...x.alt, ...[o.name, ...o.alt].filter(n => norm(n) !== norm(x.name) && !x.alt.some(a => norm(a) === norm(n)))]); persons[id] = x; await saveMetaAll(); render(); personDialog(id); };
+  if (x.org) $('#ou').onclick = () => relink(null);
+  dlg.querySelectorAll('[data-ol]').forEach(b => b.onclick = () => relink(org.find(o => o.id === b.dataset.ol)));
+  $('#pb').onclick = () => personsDialog();
+  $('#pv').onclick = () => { dlg.close(); closePlayer(); resetFilters(); F.pers.set(id, true); document.body.classList.remove('nav'); tab(false); };
+  $('#pw').onclick = () => { dlg.close(); closePlayer(); document.body.classList.remove('nav'); if (x.accounts[0]) return searchUser(x.accounts[0]); tab(true); setKind('tag'); $('#dq').value = x.name; startSearch(); };
+  $('#pd').onclick = async () => {
+    if (!confirm(`„${x.name}“ löschen? Die Videos bleiben im Archiv, nur die Zuordnung entfällt.`)) return;
+    const vs = [...byId.values()].filter(v => v.p?.includes(id) || v.np?.includes(id)); for (const v of vs) for (const k of ['p','np']) put(v, k, (v[k] || []).filter(i => i !== id));
+    delete persons[id]; F.pers.delete(id); indexPersons(); await saveMetaAll(vs); render(); personsDialog();
+  };
+  $('#ok').onclick = async () => {
+    const name = $('#p1').value.trim(); if (!norm(name)) return toast('Bitte einen Namen eingeben.', true);
+    const next = {name, alt:splitTags($('#p2').value).filter(a => norm(a) !== norm(name)), accounts:uniq(splitTags($('#p3').value).map(a => (a.match(/redgifs\.com\/users\/([^/?#\s]+)/i)?.[1] || a).replace(/^@/, '').toLowerCase())), org:x.org};
+    const twin = Object.keys(persons).find(k => k !== id && norm(persons[k].name) === norm(name)); let vs = [];
+    if (twin) {
+      if (!confirm(`„${persons[twin].name}“ gibt es schon. Beide zusammenführen?`)) return;
+      const t = persons[twin]; next.alt = uniq([...next.alt, ...t.alt]); next.accounts = uniq([...next.accounts, ...t.accounts]); next.org = next.org || t.org;
+      vs = [...byId.values()].filter(v => v.p?.includes(twin) || v.np?.includes(twin)); for (const v of vs) for (const k of ['p','np']) put(v, k, (v[k] || []).map(i => i === twin ? id : i));
+      delete persons[twin]; F.pers.delete(twin);
+    }
+    persons[id] = next; indexPersons(); if (await saveMetaAll(vs)) toast('Gespeichert'); render(); personsDialog();
+  };
+}
+function suggestDialog(){
+  const l = suggestions(), top = l.slice(0, 60);
+  dialog(`<h2>Vorschläge</h2><p class="muted" style="margin-top:0">${l.length ? 'Ein Account oder ein RedGifs-Tag heißt wie eine Person. Zugeordnet wird nur, was du bestätigst.' : 'Gerade gibt es keine Vorschläge. Sie erscheinen, wenn ein Account oder ein RedGifs-Tag so heißt wie eine angelegte Person oder ein Profil im Organizer.'}</p>
+   <div class="menu">${top.map((g, i) => `<div style="border-top:1px solid var(--line);padding-top:8px"><div><b>${esc(g.t.name)}</b>${g.t.org ? ' <span class="muted">aus dem Organizer</span>' : ''}</div><div class="sub" style="white-space:normal">${g.kind === 'a' ? 'Account' : 'Tag'} „${esc(g.text)}“, ${g.ids.length} ${g.ids.length === 1 ? 'Video' : 'Videos'}</div><div class="row" style="margin-top:6px"><button class="primary" data-y="${i}">${g.kind === 'a' ? 'Account zuordnen' : 'Zuordnen'}</button><button data-n="${i}">Nein</button><button data-v="${i}">Ansehen</button></div></div>`).join('')}${l.length > 60 ? `<div class="sub">${l.length - 60} weitere danach</div>` : ''}</div><div class="row foot"><button id="pb">Personen</button><button class="primary" data-x>Fertig</button></div>`);
+  $('#pb').onclick = () => personsDialog();
+  dlg.querySelector('.menu').onclick = async e => {
+    const d = e.target.dataset; let g;
+    if (g = top[d.y]) await acceptSuggestion(g); else if (g = top[d.n]) { skip[g.key] = {n:1}; await saveMetaAll(); }
+    else if (g = top[d.v]) { dlg.close(); resetFilters(); g.kind === 'a' ? F.users.set(g.text, true) : F.tags.set(g.text, true); document.body.classList.remove('nav'); return render(); } else return;
+    const y = dlg.scrollTop; render(); suggestDialog(); dlg.scrollTop = y;
+  };
+}
 function menuDialog(){
   const miss = [...byId.values()].filter(v => !v.gone && (!v.user || !v.thumb)).map(v => v.id);
-  dialog(`<h2>Menü</h2><div class="menu"><button id="m1">Listen verwalten</button><button id="m2">Backup speichern (JSON)</button><button id="m3">Backup einspielen</button>
+  dialog(`<h2>Menü</h2><div class="menu"><button id="m0">Personen verwalten</button><button id="m1">Listen verwalten</button><button id="m2">Backup speichern (JSON)</button><button id="m3">Backup einspielen</button>
    <button id="m4" ${miss.length ? '' : 'disabled'}>Fehlende Infos nachladen (${miss.length})</button></div>
    <h4>Wiedergabe mit „Auto“</h4><div class="row"><label class="row">Durchläufe pro Video <select id="s1">${opts({1:'1',2:'2',3:'3',5:'5'}, UI.loops)}</select></label><label class="row">Wenn Länge unbekannt <select id="s2">${opts({10:'10 s',20:'20 s',30:'30 s',60:'60 s'}, UI.secs)}</select></label></div>
    <h4>Browserskript</h4><p style="margin:0">${bridge ? `Aktiv (Version ${esc(bridge)}).` : 'Nicht aktiv. <a href="userscripts/clip-archiv.user.js">Skript installieren</a>. Am PC mit Tampermonkey, am iPhone in Safari mit der kostenlosen App „Userscripts“ (nicht in der Home-Bildschirm-App).'}</p>
    <div class="row foot"><button data-x>Schließen</button></div>`);
-  $('#m1').onclick = listsDialog; $('#m2').onclick = backup; $('#m3').onclick = restore; $('#m4').onclick = () => { dlg.close(); fetchInfos(miss); };
+  $('#m0').onclick = () => personsDialog(); $('#m1').onclick = listsDialog; $('#m2').onclick = backup; $('#m3').onclick = restore; $('#m4').onclick = () => { dlg.close(); fetchInfos(miss); };
   $('#s1').onchange = e => { UI.loops = +e.target.value; saveUI(); }; $('#s2').onchange = e => { UI.secs = +e.target.value; saveUI(); };
 }
 $('#add').onclick = addDialog; $('#more').onclick = menuDialog;
 function backup(){
-  const u = URL.createObjectURL(new Blob([JSON.stringify({format:'clip-archiv', version:1, at:new Date().toISOString(), v:[...byId.values()], lists})], {type:'application/json'}));
+  const u = URL.createObjectURL(new Blob([JSON.stringify({format:'clip-archiv', version:1, at:new Date().toISOString(), v:[...byId.values()], lists, persons, skip})], {type:'application/json'}));
   const a = Object.assign(document.createElement('a'), {href:u, download:`clip-archiv-${new Date().toISOString().slice(0,10)}.json`}); a.click(); setTimeout(() => URL.revokeObjectURL(u), 60000);
 }
 function restore(){
@@ -490,8 +624,9 @@ function restore(){
       const vs = j.v.map(clean).filter(Boolean), same = vs.filter(v => byId.has(v.id)).length;
       if (!confirm(`${vs.length} Videos einspielen? ${same} davon gibt es schon, sie werden durch den Stand aus dem Backup ersetzt. Andere Videos bleiben.`)) return;
       const nl = Object.assign({}, lists, cleanLists(j.lists));
-      if (!await write((s, m) => { vs.forEach(v => s.put(v)); m.put(nl, 'lists'); })) return;
-      lists = nl; vs.forEach(v => byId.set(v.id, v)); dlg.close(); render(); toast(`${vs.length} Videos eingespielt`);
+      const np = Object.assign({}, persons, cleanPersons(j.persons)), ns = Object.assign({}, skip, cleanSkip(j.skip));
+      if (!await write((s, m) => { vs.forEach(v => s.put(v)); m.put(nl, 'lists'); m.put(np, 'persons'); m.put(ns, 'skip'); })) return;
+      lists = nl; persons = np; skip = ns; indexPersons(); vs.forEach(v => byId.set(v.id, v)); dlg.close(); render(); toast(`${vs.length} Videos eingespielt`);
     } catch (e) { toast('Backup nicht lesbar: ' + e.message, true); }
   }; i.click();
 }
@@ -509,7 +644,8 @@ function showClip(){
   const v = cur(); if (!v) return closePlayer();
   cancelAnimationFrame(P.raf); $('#prog').style.width = 0; P.t0 = 0; P.seen.add(v.id);
   const f = document.createElement('iframe');
-  f.src = `https://www.redgifs.com/ifr/${encodeURIComponent(v.id)}`; f.allow = 'autoplay; fullscreen; encrypted-media; picture-in-picture'; f.allowFullscreen = true; f.title = 'RedGifs-Player';
+  f.src = `https://www.redgifs.com/ifr/${encodeURIComponent(v.id)}#clip-archiv`;   // Kennung für das Browserskript (Ton)
+  f.allow = 'autoplay; fullscreen; encrypted-media; picture-in-picture'; f.allowFullscreen = true; f.title = 'RedGifs-Player';
   f.onload = () => { if (f.isConnected) { P.t0 = performance.now(); tick(); } };
   $('#stage').replaceChildren(f); drawPlayer();
 }
@@ -524,15 +660,18 @@ function drawPlayer(){
   $('#player').classList.toggle('noinfo', !UI.info); $('#pos').textContent = `${P.i + 1}/${P.q.length}`;
   const fb = $('[data-p=fav]'); fb.textContent = v.fav ? '★' : '☆'; fb.classList.toggle('on', v.fav); fb.setAttribute('aria-pressed', v.fav);
   $('[data-p=auto]').classList.toggle('on', UI.auto); $('[data-p=info]').classList.toggle('on', UI.info);
-  $('#info').innerHTML = `<h2>${esc(label(v))}</h2><div class="muted">${[fmt(v.dur), v.w ? `${v.w}×${v.h}` : '', v.audio === true ? 'mit Ton' : v.audio === false ? 'ohne Ton' : ''].filter(Boolean).join(' · ')}</div>
+  const ps = personsOf(v), solo = ps.length === 1 && v.user && !viaAccount(v).length;
+  $('#info').innerHTML = `<h2>${esc(namesOf(v).join(', ') || label(v))}</h2><div class="muted">${[ps.length ? v.user : '', fmt(v.dur), v.w ? `${v.w}×${v.h}` : '', v.audio === true ? 'mit Ton' : v.audio === false ? 'ohne Ton' : ''].filter(Boolean).join(' · ')}</div>
    ${byId.has(v.id) ? '' : '<p><button class="primary" data-keep>＋ Ins Archiv</button></p>'}
    <div class="stars" role="group" aria-label="Bewertung">${[1,2,3,4,5].map(n => `<button data-r="${n}" class="${n <= v.rating ? 'on' : ''}" aria-label="${n} Sterne">★</button>`).join('')}</div>
+   <h4>Personen</h4><div class="row">${ps.map(id => `<span class="row" style="gap:2px"><button class="chip on" data-pp="${esc(id)}">${esc(persons[id].name)}</button><button class="chip" data-px="${esc(id)}" aria-label="${esc(persons[id].name)} entfernen">✕</button></span>`).join('')}</div><form id="pform" style="margin-top:6px"><input type="text" id="pin" list="pl2" placeholder="Person eingeben, Enter" aria-label="Person hinzufügen" autocomplete="off" enterkeyhint="done">${personHints('pl2')}</form>${solo ? `<button data-pacc style="margin-top:6px;white-space:normal;text-align:left">Account „${esc(v.user)}“ gehört ${esc(persons[ps[0]].name)}</button>` : ''}
    <h4>Listen</h4><div class="row">${Object.entries(lists).sort((a,b) => cmp(a[1].name, b[1].name)).map(([id, l]) => `<button class="chip ${v.lists.includes(id) ? 'on' : ''}" data-l="${esc(id)}">${esc(l.name)}</button>`).join('')}<button class="chip" data-nl>＋ Neue Liste</button></div>
    <h4>Eigene Tags</h4><div class="row">${v.my.map(t => `<button class="chip on" data-rm="${esc(t)}" title="Entfernen">${esc(t)} ✕</button>`).join('')}</div><form id="tf" style="margin-top:6px"><input type="text" id="ti" list="tl2" placeholder="Tag eingeben, Enter" aria-label="Eigenen Tag hinzufügen" enterkeyhint="done">${tagHints().replace('id="tl"','id="tl2"')}</form>
    ${v.tags.length ? `<h4>RedGifs-Tags</h4><div class="row">${v.tags.map(t => `<button class="chip" data-t="${esc(t)}" title="Als eigenen Tag übernehmen">${esc(t)}</button>`).join('')}</div>` : ''}
    <h4>Notiz</h4><textarea id="pn" rows="2" aria-label="Notiz">${esc(v.note)}</textarea>
    <p class="row"><a href="https://www.redgifs.com/watch/${encodeURIComponent(v.id)}" target="_blank" rel="noopener">Auf RedGifs öffnen</a>${v.user ? `<button data-more>Mehr von ${esc(v.user)}</button>` : ''}<span class="sp"></span>${byId.has(v.id) ? '<button class="danger" data-del>Löschen</button>' : ''}</p>`;
   $('#pn').onchange = e => { const w = byId.get(v.id); if (w) { w.note = e.target.value.trim(); save(w); } };
+  $('#pform').onsubmit = async e => { e.preventDefault(); const ids = await ensurePersons($('#pin').value); if (ids.length && cur()?.id === v.id) { edit(w => ids.forEach(id => addPerson(w, id))); $('#pin').focus(); } };
   $('#tf').onsubmit = e => { e.preventDefault(); const t = splitTags($('#ti').value); if (t.length) { edit(w => w.my = uniq([...w.my, ...t])); $('#ti').focus(); } };
 }
 function edit(fn){ const v = cur(); if (!v) return; if (!byId.has(v.id)) { v.added = Date.now(); byId.set(v.id, v); toast('Ins Archiv übernommen'); } fn(v); save(v); const y = $('#info').scrollTop; drawPlayer(); $('#info').scrollTop = y; }
@@ -540,6 +679,9 @@ $('#info').addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
   if (d.r) edit(v => v.rating = v.rating === +d.r ? 0 : +d.r);
   else if ('keep' in d) edit(() => {});
+  else if (d.pp) personDialog(d.pp);
+  else if (d.px) edit(v => dropPerson(v, d.px));
+  else if ('pacc' in d) { const v = cur(), id = personsOf(v)[0]; if (id) { persons[id].accounts = uniq([...persons[id].accounts, v.user.toLowerCase()]); indexPersons(); await saveMetaAll(); drawPlayer(); toast(`Alle Videos von „${v.user}“ gehören jetzt zu ${persons[id].name}`); } }
   else if ('more' in d) { const u = cur().user; closePlayer(); searchUser(u); }
   else if (d.l) edit(v => v.lists = v.lists.includes(d.l) ? v.lists.filter(x => x !== d.l) : [...v.lists, d.l]);
   else if ('nl' in d) { const n = prompt('Name der neuen Liste'); if (n?.trim()) { const id = await ensureList(n); edit(v => v.lists = uniq([...v.lists, id])); } }
@@ -704,17 +846,17 @@ async function hints(){
 
 /* ---------- Start und Sync ---------- */
 (async () => {
-  try { DBH = await openDB(); const [a, l] = await readAll(); lists = cleanLists(l); for (const r of a) { const v = clean(r); if (v) byId.set(v.id, v); } }
+  try { DBH = await openDB(); const [a, l, p, k] = await readAll(); lists = cleanLists(l); persons = cleanPersons(p); skip = cleanSkip(k); indexPersons(); for (const r of a) { const v = clean(r); if (v) byId.set(v.id, v); } }
   catch (e) { $('#grid').textContent = 'Der lokale Speicher ist nicht erreichbar: ' + (e?.message || e); return; }
-  render(); navigator.storage?.persist?.().catch(() => {});
+  render(); loadOrganizer().then(() => { if (org.length) renderSide(); }).catch(() => {}); navigator.storage?.persist?.().catch(() => {});
   if (window.ToolSync) {
     SYNC = ToolSync.create({
-      tool:'redgifs-archiv', collections:{v:'array', lists:'map'}, shards:16,
-      get: () => ({v:[...byId.values()], lists}),
+      tool:'redgifs-archiv', collections:{v:'array', lists:'map', persons:'map', skip:'map'}, shards:16,
+      get: () => ({v:[...byId.values()], lists, persons, skip}),
       apply: async d => {
-        const vs = (d.v || []).map(clean).filter(Boolean), nl = cleanLists(d.lists);
-        if (!await write((s, m) => { s.clear(); vs.forEach(v => s.put(v)); m.put(nl, 'lists'); })) return false;
-        byId.clear(); vs.forEach(v => byId.set(v.id, v)); lists = nl;
+        const vs = (d.v || []).map(clean).filter(Boolean), nl = cleanLists(d.lists), np = cleanPersons(d.persons), ns = cleanSkip(d.skip);
+        if (!await write((s, m) => { s.clear(); vs.forEach(v => s.put(v)); m.put(nl, 'lists'); m.put(np, 'persons'); m.put(ns, 'skip'); })) return false;
+        byId.clear(); vs.forEach(v => byId.set(v.id, v)); lists = nl; persons = np; skip = ns; indexPersons();
         if ($('#player').hidden) { render(); if (D.on) drawFound(); } else if (!cur()) closePlayer(); else if (!$('#info').contains(document.activeElement)) drawPlayer();
         return true;
       }
@@ -722,7 +864,7 @@ async function hints(){
     SYNC.start();
   }
   ready = true; window.postMessage({rga:'ping'}, location.origin); offer();
-  dlg.addEventListener('close', offer);
+  dlg.addEventListener('close', () => { offer(); if (!$('#player').hidden && cur()) drawPlayer(); });
 })();
 </script>
 </body>
