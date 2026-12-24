@@ -77,7 +77,8 @@ dialog textarea{width:100%;resize:vertical}
 .pick img{width:42px;height:56px;object-fit:cover;border-radius:5px;background:var(--panel2);flex:none}
 .pick div{min-width:0}
 .pick .old{opacity:.6}
-.menu{display:grid;gap:8px}
+.menu{display:grid;gap:8px;grid-template-columns:minmax(0,1fr)}
+.menu .row input{width:0}
 .menu button{text-align:left;white-space:normal}
 #player{position:fixed;inset:0;z-index:2147483100;background:#000;display:grid;grid-template-columns:minmax(0,1fr) 320px;grid-template-rows:minmax(0,1fr) auto;padding-top:env(safe-area-inset-top,0px)}
 #stage{position:relative;min-height:0;background:#000}
@@ -233,8 +234,8 @@ function siteData(r){
 function clean(r){
   const s = siteData(r); if (!s) return null;
   const o = Object.assign({tags:[]}, s, {my: strs(r.my), lists: strs(r.lists), rating: Math.min(5, Math.round(num(r.rating))), fav: !!r.fav, note: typeof r.note === 'string' ? r.note : '', added: num(r.added) || Date.now(), seen: num(r.seen), gone: !!r.gone});
-  // p = zugeordnete Personen, np = trotz Account nicht dabei. Nur setzen, wenn belegt: sonst gälten beim Sync alle Videos als geändert.
-  for (const k of ['p','np']) if (strs(r[k]).length) o[k] = strs(r[k]);
+  // p = zugeordnete Personen, np = trotz Account nicht dabei, nt = RedGifs-Tags, die bei diesem Video entfernt wurden. Nur setzen, wenn belegt: sonst gälten beim Sync alle Videos als geändert.
+  for (const k of ['p','np','nt']) if (strs(r[k]).length) o[k] = strs(r[k]);
   return o;
 }
 async function addVideos(raw, listIds, my, pids = []){
@@ -269,6 +270,9 @@ const sortedPersons = () => Object.entries(persons).sort((a, b) => cmp(a[1].name
 let acct = new Map();            // Account → Personen-IDs, aus persons abgeleitet
 function indexPersons(){ acct = new Map(); for (const [id, x] of Object.entries(persons)) for (const a of x.accounts) acct.set(a, [...(acct.get(a) || []), id]); }
 const viaAccount = v => acct.get((v.user || '').toLowerCase()) || [];
+/* RedGifs-Tags ohne entfernte (nt, nur dieses Video) und überall ausgeblendete (skip 'h:<tag klein>'). v.tags selbst bleibt, sonst kämen sie beim nächsten Einlesen zurück. */
+const hideKey = t => 'h:' + t.toLowerCase();
+const tagsOf = v => (v.tags || []).filter(t => !skip[hideKey(t)] && !v.nt?.includes(t));
 const personsOf = v => uniq([...(v.p || []), ...viaAccount(v).filter(id => !v.np?.includes(id))]).filter(id => persons[id]);
 const namesOf = v => personsOf(v).map(id => persons[id].name);
 function put(v, k, a){ if (a.length) v[k] = uniq(a); else delete v[k]; }
@@ -315,7 +319,7 @@ function suggestions(){
     const key = `${kind}:${kind === 'a' ? text.toLowerCase() : norm(text)}:${t.key}`; if (skip[key]) continue;
     const g = out.get(key) || {key, kind, text, t, ids:[]}; if (!g.ids.includes(v.id)) g.ids.push(v.id); out.set(key, g);
   } };
-  for (const v of byId.values()) { if (v.user) hit('a', v.user, v); v.tags.forEach(t => hit('t', t, v)); }
+  for (const v of byId.values()) { if (v.user) hit('a', v.user, v); v.tags.forEach(t => v.nt?.includes(t) || hit('t', t, v)); }
   return [...out.values()].sort((a, b) => a.kind.localeCompare(b.kind) || b.ids.length - a.ids.length);
 }
 async function acceptSuggestion(g){
@@ -339,12 +343,12 @@ function match(v, words){
   if (F.shape && (!v.w || (v.w > v.h ? 'l' : 'p') !== F.shape)) return false;
   if (F.audio && (typeof v.audio !== 'boolean' || (v.audio ? '1' : '0') !== F.audio)) return false;
   if (F.len) { if (!v.dur) return false; const l = v.dur < 15 ? 's' : v.dur <= 40 ? 'm' : 'x'; if (l !== F.len) return false; }
-  for (const [m, has] of [[F.pers, x => ps.includes(x)], [F.lists, x => v.lists.includes(x)], [F.my, x => v.my.includes(x)], [F.tags, x => v.tags.includes(x)]])
+  for (const [m, has] of [[F.pers, x => ps.includes(x)], [F.lists, x => v.lists.includes(x)], [F.my, x => v.my.includes(x)], [F.tags, x => tagsOf(v).includes(x)]])
     for (const [k, want] of m) if (has(k) !== want) return false;
   let any = false, hit = false;
   for (const [k, want] of F.users) { if (want) { any = true; if (v.user === k) hit = true; } else if (v.user === k) return false; }
   if (any && !hit) return false;
-  if (words.length) { const h = [...ps.flatMap(i => [persons[i].name, ...persons[i].alt]), v.id, v.user, v.note, ...v.tags, ...v.my, ...v.lists.map(l => lists[l]?.name)].join(' ').toLowerCase(); if (!words.every(w => h.includes(w))) return false; }
+  if (words.length) { const h = [...ps.flatMap(i => [persons[i].name, ...persons[i].alt]), v.id, v.user, v.note, ...tagsOf(v), ...v.my, ...v.lists.map(l => lists[l]?.name)].join(' ').toLowerCase(); if (!words.every(w => h.includes(w))) return false; }
   return true;
 }
 const SORTS = {
@@ -364,7 +368,7 @@ function render(){
 /* ---------- Seitenleiste ---------- */
 function counts(get){ const c = new Map(); for (const v of byId.values()) for (const k of get(v)) if (k) c.set(k, (c.get(k) || 0) + 1); return c; }
 function facet(kind, key, label, n){ const s = F[kind].get(key); return `<button class="f ${s === true ? 'on' : s === false ? 'not' : ''}" data-f="${kind}" data-k="${esc(key)}"><span>${esc(label)}</span><span class="n">${n}</span></button>`; }
-const FACET = {pers:[personsOf, 15], tags:[v => v.tags, 25], users:[v => [v.user], 15]};
+const FACET = {pers:[personsOf, 15], tags:[tagsOf, 25], users:[v => [v.user], 15]};
 function facetList(kind, c, max){
   const nm = k => kind === 'pers' ? persons[k]?.name || '' : k;
   const q = (find[kind] || '').toLowerCase();
@@ -373,20 +377,20 @@ function facetList(kind, c, max){
 }
 function opts(o, cur){ return Object.entries(o).map(([k, t]) => `<option value="${k}" ${String(cur) === k ? 'selected' : ''}>${t}</option>`).join(''); }
 function renderSide(){
-  const all = [...byId.values()], pc = counts(personsOf), ns = suggestions().length, lc = counts(v => v.lists), mc = counts(v => v.my), tc = counts(v => v.tags), uc = counts(v => [v.user]);
+  const all = [...byId.values()], pc = counts(personsOf), ns = suggestions().length, lc = counts(v => v.lists), mc = counts(v => v.my), tc = counts(tagsOf), uc = counts(v => [v.user]);
   const views = {all:['Alle', all.length], fav:['Favoriten', all.filter(v => v.fav).length], unseen:['Noch nicht gesehen', all.filter(v => !v.seen).length], unsorted:['Unsortiert', all.filter(v => !v.lists.length && !v.my.length).length], noperson:['Ohne Person', all.filter(v => !personsOf(v).length).length]};
   const gone = all.filter(v => v.gone).length; if (gone || F.view === 'gone') views.gone = ['Nicht mehr verfügbar', gone];
   const y = $('#side').scrollTop;
   $('#side').innerHTML = Object.entries(views).map(([k, [t, n]]) => `<button class="f ${F.view === k ? 'on' : ''}" data-view="${k}"><span>${t}</span><span class="n">${n}</span></button>`).join('')
    + `<h3>Personen <button data-a="persons">Verwalten</button></h3>` + (ns ? `<button class="chip on" data-a="sugg" style="margin-bottom:6px">${ns} ${ns === 1 ? 'Vorschlag' : 'Vorschläge'} prüfen</button>` : '') + (pc.size > 15 ? `<input class="find" data-find="pers" type="search" placeholder="Person suchen" aria-label="Person suchen" value="${esc(find.pers)}">` : '') + `<div id="fl-pers">${facetList('pers', pc, 15) || '<div class="sub">Noch niemand zugeordnet</div>'}</div>`
    + `<h3>Listen <button data-a="lists">Verwalten</button></h3>` + (Object.entries(lists).sort((a,b) => cmp(a[1].name, b[1].name)).map(([id, l]) => facet('lists', id, l.name, lc.get(id) || 0)).join('') || '<div class="sub">Noch keine Listen</div>')
-   + `<h3>Eigene Tags</h3>` + (facetList('my', mc, 60) || '<div class="sub">Noch keine eigenen Tags</div>')
+   + `<h3>Eigene Tags <button data-a="tags">Verwalten</button></h3>` + (facetList('my', mc, 60) || '<div class="sub">Noch keine eigenen Tags</div>')
    + `<h3>Eigenschaften</h3><select data-s="rating" aria-label="Bewertung">${opts({0:'Jede Bewertung',1:'Ab 1 Stern',2:'Ab 2 Sternen',3:'Ab 3 Sternen',4:'Ab 4 Sternen',5:'5 Sterne'}, F.rating)}</select>`
    + `<select data-s="shape" aria-label="Format">${opts({'':'Jedes Format',p:'Hochformat',l:'Querformat'}, F.shape)}</select>`
    + `<select data-s="audio" aria-label="Ton">${opts({'':'Mit und ohne Ton',1:'Mit Ton',0:'Ohne Ton'}, F.audio)}</select>`
    + `<select data-s="len" aria-label="Länge">${opts({'':'Jede Länge',s:'Unter 15 s',m:'15 bis 40 s',x:'Über 40 s'}, F.len)}</select>`
    + (uc.size ? `<h3>Creator</h3><input class="find" data-find="users" type="search" placeholder="Creator suchen" aria-label="Creator suchen" value="${esc(find.users)}"><div id="fl-users">${facetList('users', uc, 15)}</div>` : '')
-   + (tc.size ? `<h3>RedGifs-Tags</h3><input class="find" data-find="tags" type="search" placeholder="Tag suchen" aria-label="Tag suchen" value="${esc(find.tags)}"><div id="fl-tags">${facetList('tags', tc, 25)}</div>` : '')
+   + (tc.size ? `<h3>RedGifs-Tags <button data-a="tags">Verwalten</button></h3><input class="find" data-find="tags" type="search" placeholder="Tag suchen" aria-label="Tag suchen" value="${esc(find.tags)}"><div id="fl-tags">${facetList('tags', tc, 25)}</div>` : '')
    + `<p class="sub" style="white-space:normal">Antippen: nur diese. Noch mal: ausschließen. Drittes Mal: aus.</p>`;
   $('#side').scrollTop = y;
 }
@@ -396,6 +400,7 @@ $('#side').addEventListener('click', e => {
   else if (b.dataset.f) { const m = F[b.dataset.f], k = b.dataset.k, s = m.get(k); s === undefined ? m.set(k, true) : s ? m.set(k, false) : m.delete(k); render(); }
   else if (b.dataset.a === 'lists') listsDialog();
   else if (b.dataset.a === 'persons') personsDialog();
+  else if (b.dataset.a === 'tags') tagsDialog();
   else if (b.dataset.a === 'sugg') suggestDialog();
 });
 $('#side').addEventListener('change', e => { const k = e.target.dataset.s; if (k) { F[k] = k === 'rating' ? +e.target.value : e.target.value; render(); } });
@@ -422,7 +427,7 @@ function card(v){
   const who = namesOf(v).join(', '), names = [...(who && v.user ? [v.user] : []), ...v.lists.map(l => lists[l]?.name).filter(Boolean), ...v.my];
   return `<div class="card ${sel.has(v.id) ? 'sel' : ''} ${v.gone ? 'gone' : ''}" data-id="${esc(v.id)}"><button class="th" data-a="open" aria-label="${esc(label(v))} ${selMode ? 'auswählen' : 'abspielen'}"><span class="ph">${esc(v.id)}</span>${v.thumb ? `<img loading="lazy" alt="" src="${esc(v.thumb)}" style="position:relative">` : ''}${v.gone ? '<span class="b">Nicht mehr verfügbar</span>' : v.dur ? `<span class="b">${fmt(v.dur)}${v.audio ? ' ♪' : ''}</span>` : ''}</button>
   <button class="star ${v.fav ? 'on' : ''}" data-a="fav" aria-label="Favorit" aria-pressed="${v.fav}">${v.fav ? '★' : '☆'}</button>
-  <div class="meta"><b>${esc(who || label(v))}</b>${v.rating ? `<span style="color:var(--gold)">${v.rating}★</span>` : ''}<button data-a="edit" aria-label="Bearbeiten">⋯</button></div><div class="sub">${esc((names.length ? names : v.tags).join(', ')) || '&nbsp;'}</div></div>`;
+  <div class="meta"><b>${esc(who || label(v))}</b>${v.rating ? `<span style="color:var(--gold)">${v.rating}★</span>` : ''}<button data-a="edit" aria-label="Bearbeiten">⋯</button></div><div class="sub">${esc((names.length ? names : tagsOf(v)).join(', ')) || '&nbsp;'}</div></div>`;
 }
 function renderGrid(){
   if (!byId.size) { $('#grid').style.display = 'block'; $('#grid').innerHTML = `<div class="empty"><h2>Noch keine Videos im Archiv</h2><p>Such auf RedGifs nach Creator oder Thema und übernimm, was dir gefällt. Oder füge kopierte Links ein, auch viele auf einmal.</p><p>Für die Suche brauchst du das <a href="userscripts/clip-archiv.user.js">Browserskript</a> (PC: Tampermonkey, iPhone: Safari mit der App „Userscripts“). Damit kannst du Videos auch direkt auf RedGifs vormerken.</p><div class="row"><button class="primary" data-a="disc">RedGifs durchsuchen</button><button data-a="add">Links einfügen</button></div></div>`; return; }
@@ -556,6 +561,39 @@ function listsDialog(){
     await write((s, m) => { vs.forEach(v => s.put(v)); m.put(lists, 'lists'); }); render(); listsDialog();
   });
 }
+/* ---------- Tags aufräumen ---------- */
+async function hideTag(t, on){ if (on) skip[hideKey(t)] = {n:1}; else delete skip[hideKey(t)]; if (on) for (const k of [...F.tags.keys()]) if (hideKey(k) === hideKey(t)) F.tags.delete(k); return saveMetaAll(); }
+function dropTagDialog(id, t){
+  dialog(`<h2>„${esc(t)}“ entfernen</h2><div class="menu"><button id="t1">Nur bei diesem Video</button><button id="t2">Überall ausblenden</button></div><p class="muted">Das ändert nur dein Archiv, nicht RedGifs. Ausgeblendete Tags holst du unter „Tags verwalten“ zurück.</p><div class="row foot"><button data-x>Abbrechen</button></div>`);
+  $('#t1').onclick = () => { if (cur()?.id === id) edit(v => put(v, 'nt', [...(v.nt || []), t])); dlg.close(); };
+  $('#t2').onclick = async () => { await hideTag(t, true); dlg.close(); };
+}
+async function replaceOwnTag(from, to){
+  const vs = [...byId.values()].filter(v => v.my.includes(from)); vs.forEach(v => v.my = uniq(v.my.map(x => x === from ? to : x).filter(Boolean)));
+  F.my.delete(from); return save(...vs);
+}
+function tagsDialog(q = ''){
+  const own = [...counts(v => v.my)].sort((a, b) => cmp(a[0], b[0]));
+  dialog(`<h2>Tags verwalten</h2><h4 style="margin-top:0">Eigene Tags</h4><div class="menu">${own.map(([t, n], i) => `<div class="row" style="flex-wrap:nowrap"><input value="${esc(t)}" data-r="${i}" aria-label="Tag umbenennen" style="flex:1" maxlength="60"><span class="muted">${n}</span><button class="danger" data-d="${i}">Löschen</button></div>`).join('') || '<div class="sub">Noch keine eigenen Tags</div>'}</div>
+   <h4>RedGifs-Tags ausblenden</h4><input id="tq" type="search" placeholder="Tag suchen" aria-label="RedGifs-Tag suchen" style="width:100%" value="${esc(q)}"><div id="tr" class="menu" style="margin-top:8px"></div>
+   <div id="th"></div><div class="row foot"><button class="primary" data-x>Fertig</button></div>`);
+  dlg.querySelectorAll('[data-r]').forEach(i => i.onchange = async () => {
+    const from = own[i.dataset.r][0], to = i.value.trim().replace(/[,;]/g, ' '); if (!to || to === from) { i.value = from; return; }
+    if (own.some(([t]) => t === to) && !confirm(`„${to}“ gibt es schon. Beide zusammenlegen?`)) { i.value = from; return; }
+    await replaceOwnTag(from, to); render(); tagsDialog($('#tq').value);
+  });
+  dlg.querySelectorAll('[data-d]').forEach(b => b.onclick = async () => { const [t, n] = own[b.dataset.d]; if (!confirm(`Eigenen Tag „${t}“ bei ${n} ${n === 1 ? 'Video' : 'Videos'} löschen? Die Videos bleiben.`)) return; await replaceOwnTag(t, ''); render(); const y = dlg.scrollTop; tagsDialog($('#tq').value); dlg.scrollTop = y; });
+  let top = [], hidden = [];
+  const draw = () => {
+    const t = $('#tq').value.trim().toLowerCase(), l = [...counts(tagsOf)].filter(([k]) => k.toLowerCase().includes(t)).sort((a, b) => b[1] - a[1] || cmp(a[0], b[0])); top = l.slice(0, 20);
+    $('#tr').innerHTML = top.map(([k, n], i) => `<div class="row" style="flex-wrap:nowrap"><span style="flex:1">${esc(k)}</span><span class="muted">${n}</span><button data-h="${i}">Ausblenden</button></div>`).join('') + (l.length > 20 ? `<div class="sub">${l.length - 20} weitere über die Suche</div>` : '') || '<div class="sub">Keine Tags gefunden</div>';
+    hidden = Object.keys(skip).filter(k => k.startsWith('h:')).map(k => k.slice(2)).sort(cmp);
+    $('#th').innerHTML = hidden.length ? `<h4>Ausgeblendet (antippen, um sie wieder zu zeigen)</h4><div class="row">${hidden.map((k, i) => `<button class="chip" data-u="${i}">${esc(k)} ↺</button>`).join('')}</div>` : '';
+  };
+  draw(); $('#tq').oninput = draw;
+  $('#tr').onclick = async e => { const x = top[e.target.dataset.h]; if (x) { await hideTag(x[0], true); render(); draw(); } };
+  $('#th').onclick = async e => { const x = hidden[e.target.dataset.u]; if (x) { await hideTag(x, false); render(); draw(); } };
+}
 function personsDialog(q = ''){
   const n = counts(personsOf);
   dialog(`<h2>Personen</h2><div class="row"><input id="ps" type="search" placeholder="Person suchen" aria-label="Person suchen" value="${esc(q)}" style="flex:1"><button id="pg">Vorschläge</button></div><div class="menu" id="pls" style="margin:10px 0"></div>
@@ -611,12 +649,12 @@ function suggestDialog(){
 }
 function menuDialog(){
   const miss = [...byId.values()].filter(v => !v.gone && (!v.user || !v.thumb)).map(v => v.id);
-  dialog(`<h2>Menü</h2><div class="menu"><button id="m0">Personen verwalten</button><button id="m1">Listen verwalten</button><button id="m2">Backup speichern (JSON)</button><button id="m3">Backup einspielen</button>
+  dialog(`<h2>Menü</h2><div class="menu"><button id="m0">Personen verwalten</button><button id="m1">Listen verwalten</button><button id="mt">Tags verwalten</button><button id="m2">Backup speichern (JSON)</button><button id="m3">Backup einspielen</button>
    <button id="m4" ${miss.length ? '' : 'disabled'}>Fehlende Infos nachladen (${miss.length})</button></div>
    <h4>Wiedergabe mit „Auto“</h4><div class="row"><label class="row">Durchläufe pro Video <select id="s1">${opts({1:'1',2:'2',3:'3',5:'5'}, UI.loops)}</select></label><label class="row">Wenn Länge unbekannt <select id="s2">${opts({10:'10 s',20:'20 s',30:'30 s',60:'60 s'}, UI.secs)}</select></label></div>
    <h4>Browserskript</h4><p style="margin:0">${oldScript() ? `Version ${esc(bridge)} ist veraltet. <a href="userscripts/clip-archiv.user.js">Version ${NEED} installieren</a>, danach diese Seite neu laden.` : bridge ? `Aktiv (Version ${esc(bridge)}).<br><span class="muted">Im Player: ${SOUND[lastSound] || 'noch keine Rückmeldung, erst ein Video öffnen.'}</span>` : 'Nicht aktiv. <a href="userscripts/clip-archiv.user.js">Skript installieren</a>. Am PC mit Tampermonkey, am iPhone in Safari mit der kostenlosen App „Userscripts“ (nicht in der Home-Bildschirm-App).'}</p>
    <div class="row foot"><button data-x>Schließen</button></div>`);
-  $('#m0').onclick = () => personsDialog(); $('#m1').onclick = listsDialog; $('#m2').onclick = backup; $('#m3').onclick = restore; $('#m4').onclick = () => { dlg.close(); fetchInfos(miss); };
+  $('#m0').onclick = () => personsDialog(); $('#m1').onclick = listsDialog; $('#mt').onclick = () => tagsDialog(); $('#m2').onclick = backup; $('#m3').onclick = restore; $('#m4').onclick = () => { dlg.close(); fetchInfos(miss); };
   $('#s1').onchange = e => { UI.loops = +e.target.value; saveUI(); }; $('#s2').onchange = e => { UI.secs = +e.target.value; saveUI(); };
 }
 $('#add').onclick = addDialog; $('#more').onclick = menuDialog;
@@ -684,7 +722,7 @@ function drawPlayer(){
    <h4>Personen</h4><div class="row">${ps.map(id => `<span class="row" style="gap:2px"><button class="chip on" data-pp="${esc(id)}">${esc(persons[id].name)}</button><button class="chip" data-px="${esc(id)}" aria-label="${esc(persons[id].name)} entfernen">✕</button></span>`).join('')}</div><form id="pform" style="margin-top:6px"><input type="text" id="pin" list="pl2" placeholder="Person eingeben, Enter" aria-label="Person hinzufügen" autocomplete="off" enterkeyhint="done">${personHints('pl2')}</form>${solo ? `<button data-pacc style="margin-top:6px;white-space:normal;text-align:left">Account „${esc(v.user)}“ gehört ${esc(persons[ps[0]].name)}</button>` : ''}
    <h4>Listen</h4><div class="row">${Object.entries(lists).sort((a,b) => cmp(a[1].name, b[1].name)).map(([id, l]) => `<button class="chip ${v.lists.includes(id) ? 'on' : ''}" data-l="${esc(id)}">${esc(l.name)}</button>`).join('')}<button class="chip" data-nl>＋ Neue Liste</button></div>
    <h4>Eigene Tags</h4><div class="row">${v.my.map(t => `<button class="chip on" data-rm="${esc(t)}" title="Entfernen">${esc(t)} ✕</button>`).join('')}</div><form id="tf" style="margin-top:6px"><input type="text" id="ti" list="tl2" placeholder="Tag eingeben, Enter" aria-label="Eigenen Tag hinzufügen" enterkeyhint="done">${tagHints().replace('id="tl"','id="tl2"')}</form>
-   ${v.tags.length ? `<h4>RedGifs-Tags</h4><div class="row">${v.tags.map(t => `<button class="chip" data-t="${esc(t)}" title="Als eigenen Tag übernehmen">${esc(t)}</button>`).join('')}</div>` : ''}
+   ${tagsOf(v).length ? `<h4>RedGifs-Tags</h4><div class="row">${tagsOf(v).map(t => `<span class="row" style="gap:2px"><button class="chip" data-t="${esc(t)}" title="Als eigenen Tag übernehmen">${esc(t)}</button><button class="chip" data-tx="${esc(t)}" aria-label="${esc(t)} entfernen">✕</button></span>`).join('')}</div>` : ''}
    <h4>Notiz</h4><textarea id="pn" rows="2" aria-label="Notiz">${esc(v.note)}</textarea>
    <p class="row"><a href="https://www.redgifs.com/watch/${encodeURIComponent(v.id)}" target="_blank" rel="noopener">Auf RedGifs öffnen</a>${v.user ? `<button data-more>Mehr von ${esc(v.user)}</button>${keepButton(v.user, 'data-kc')}` : ''}<span class="sp"></span>${byId.has(v.id) ? '<button class="danger" data-del>Löschen</button>' : ''}</p>`;
   $('#pn').onchange = e => { const w = byId.get(v.id); if (w) { w.note = e.target.value.trim(); save(w); } };
@@ -704,6 +742,7 @@ $('#info').addEventListener('click', async e => {
   else if (d.l) edit(v => v.lists = v.lists.includes(d.l) ? v.lists.filter(x => x !== d.l) : [...v.lists, d.l]);
   else if ('nl' in d) { const n = prompt('Name der neuen Liste'); if (n?.trim()) { const id = await ensureList(n); edit(v => v.lists = uniq([...v.lists, id])); } }
   else if (d.rm) edit(v => v.my = v.my.filter(x => x !== d.rm));
+  else if (d.tx) dropTagDialog(cur()?.id, d.tx);
   else if (d.t) edit(v => v.my = uniq([...v.my, d.t]));
   else if ('del' in d) { const id = cur().id; if (await remove([id])) { P.q = P.q.filter(x => x !== id); P.seen.delete(id); if (!P.q.length) return closePlayer(); P.i %= P.q.length; showClip(); } }
 });
@@ -869,7 +908,7 @@ function foundCard(id){
   const v = D.items.get(id), have = byId.has(id), on = D.sel.has(id);
   return `<div class="card ${on ? 'sel' : ''}" data-id="${esc(id)}"><button class="th" data-a="open" aria-label="${esc(label(v))} ansehen"><span class="ph">${esc(id)}</span>${v.thumb ? `<img loading="lazy" alt="" src="${esc(v.thumb)}" style="position:relative">` : ''}${v.dur ? `<span class="b">${fmt(v.dur)}${v.audio ? ' ♪' : ''}</span>` : ''}</button>
   ${have ? '' : `<button class="tick ${on ? 'on' : ''}" data-a="tick" aria-label="Auswählen" aria-pressed="${on}">✓</button>`}
-  <div class="meta"><button class="who" data-a="who" title="Alle Videos dieses Creators">${esc(label(v))}</button>${have ? '<span class="muted">✓ im Archiv</span>' : '<button data-a="plus" aria-label="Hinzufügen">＋</button>'}</div><div class="sub">${esc((v.tags || []).join(', ')) || '&nbsp;'}</div></div>`;
+  <div class="meta"><button class="who" data-a="who" title="Alle Videos dieses Creators">${esc(label(v))}</button>${have ? '<span class="muted">✓ im Archiv</span>' : '<button data-a="plus" aria-label="Hinzufügen">＋</button>'}</div><div class="sub">${esc(tagsOf(v).join(', ')) || '&nbsp;'}</div></div>`;
 }
 function drawHead(){
   const n = D.ids.length, have = D.ids.filter(i => byId.has(i)).length, load = D.busy ? '<span class="muted" role="status">Lädt …</span>' : '';
@@ -902,7 +941,7 @@ let hT, hRun = 0;
 $('#dq').oninput = () => { clearTimeout(hT); hT = setTimeout(hints, 350); };
 async function hints(){
   const q = $('#dq').value.trim(), user = $('#dk').value === 'user', run = ++hRun; if (q.length < 2) return;
-  const pool = [...D.items.values(), ...byId.values()], own = uniq(pool.flatMap(v => user ? [v.user] : v.tags || []).filter(Boolean)).filter(x => x.toLowerCase().includes(q.toLowerCase())).slice(0, 12);
+  const pool = [...D.items.values(), ...byId.values()], own = uniq(pool.flatMap(v => user ? [v.user] : tagsOf(v)).filter(Boolean)).filter(x => x.toLowerCase().includes(q.toLowerCase())).slice(0, 12);
   const show = l => { if (run === hRun) $('#ds').innerHTML = uniq(l).slice(0, 25).map(x => `<option value="${esc(x)}">`).join(''); };
   show(own); if (user) return;
   try { const r = await api('search/suggest?query=' + encodeURIComponent(q)), l = Array.isArray(r.j) ? r.j : r.j?.items || r.j?.tags || []; show([...own, ...l.map(x => typeof x === 'string' ? x : x?.text || x?.name).filter(x => typeof x === 'string')]); } catch {}
