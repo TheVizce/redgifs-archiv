@@ -55,6 +55,7 @@ main{padding:12px 14px 80px;min-width:0}
 .th img{width:100%;height:100%;object-fit:cover;display:block}
 .th .ph{position:absolute;inset:0;display:grid;place-items:center;padding:12px;color:var(--muted);font-size:13px;word-break:break-word;text-align:center}
 .th .b{position:absolute;bottom:6px;right:6px;background:rgba(0,0,0,.72);border-radius:5px;padding:1px 6px;font-size:12px}
+.th iframe{position:absolute;left:0;top:0;width:200%;height:200%;border:0;transform:scale(.5);transform-origin:0 0;pointer-events:none;background:var(--panel2)}
 .card.sel .th{outline:3px solid var(--accent)}
 .card.gone .th{opacity:.45}
 .star{position:absolute;top:4px;right:4px;width:36px;height:36px;padding:0;background:rgba(0,0,0,.55);border:0;font-size:17px;border-radius:50%}
@@ -139,7 +140,7 @@ dialog textarea{width:100%;resize:vertical}
  <main><div class="tabs"><button data-tab="arch" class="on">Mein Archiv</button><button data-tab="disc">RedGifs durchsuchen</button></div>
   <div class="arch"><div id="bar"></div><div id="bulk" class="row" hidden></div><div id="grid"></div><div id="end"></div></div>
   <section id="disc" hidden>
-   <form id="df" class="row"><select id="dk" aria-label="Suchen nach"><option value="tag">Thema</option><option value="user">Creator</option></select><input id="dq" type="search" list="ds" autocomplete="off" autocapitalize="off" aria-label="Suchbegriff"><datalist id="ds"></datalist><select id="do" aria-label="Reihenfolge"></select><button class="primary">Suchen</button></form>
+   <form id="df" class="row"><select id="dk" aria-label="Suchen nach"><option value="tag">Thema</option><option value="user">Creator</option></select><input id="dq" type="search" list="ds" autocomplete="off" autocapitalize="off" aria-label="Suchbegriff"><datalist id="ds"></datalist><select id="do" aria-label="Reihenfolge"></select><button class="primary">Suchen</button><button type="button" data-live></button></form>
    <div id="dh"></div><div id="dsel" class="row" hidden></div><div id="dg" class="grid"></div><p style="text-align:center"><button id="dm" hidden>Mehr laden</button></p>
   </section></main>
 </div>
@@ -170,7 +171,7 @@ const cmp = new Intl.Collator('de', {sensitivity:'base', numeric:true}).compare;
 const byId = new Map();          // id → Video
 let lists = {};                  // Listen-ID → {name}
 let SYNC = null, DBH = null, bridge = 0;
-const UI = Object.assign({sort:'added', auto:false, loops:1, secs:20, info:innerWidth > 860}, readUI());
+const UI = Object.assign({sort:'added', auto:false, loops:1, secs:20, info:innerWidth > 860, live:true}, readUI());
 function readUI(){ try { return JSON.parse(localStorage.getItem('clipArchiv.ui')) || {}; } catch { return {}; } }
 function saveUI(){ try { localStorage.setItem('clipArchiv.ui', JSON.stringify(UI)); } catch { toast('Ansichtseinstellung konnte nicht gespeichert werden (Speicher voll).', true); } }
 let toastT;
@@ -325,7 +326,8 @@ function renderBar(){
   $('#bar').hidden = !byId.size;
   $('#bar').innerHTML = `<button class="primary" data-a="play" ${shown.length ? '' : 'disabled'}>▶ Abspielen</button><button data-a="shuffle" ${shown.length ? '' : 'disabled'}>Zufällig</button>
    <select data-a="sort" aria-label="Sortierung">${opts(Object.fromEntries(Object.entries(SORTS).map(([k, v]) => [k, v[0]])), UI.sort)}</select>
-   <button data-a="sel" class="${selMode ? 'on' : ''}">Auswählen</button><span class="muted">${shown.length} ${shown.length === 1 ? 'Video' : 'Videos'}</span>${filtered() ? '<button class="chip" data-a="reset">Filter zurücksetzen ✕</button>' : ''}`;
+   <button data-a="sel" class="${selMode ? 'on' : ''}">Auswählen</button><button data-live></button><span class="muted">${shown.length} ${shown.length === 1 ? 'Video' : 'Videos'}</span>${filtered() ? '<button class="chip" data-a="reset">Filter zurücksetzen ✕</button>' : ''}`;
+  liveButtons();
   const b = $('#bulk'); b.hidden = !selMode;
   b.innerHTML = `<b>${sel.size} ausgewählt</b><button data-a="all">Alle ${shown.length}</button><button data-a="edit" ${sel.size ? '' : 'disabled'}>Listen &amp; Tags</button><button class="danger" data-a="del" ${sel.size ? '' : 'disabled'}>Löschen</button><button data-a="sel">Fertig</button>`;
 }
@@ -370,6 +372,29 @@ async function remove(ids){
   if (!await write(s => ids.forEach(id => s.delete(id)))) return false;
   ids.forEach(id => { byId.delete(id); sel.delete(id); }); render(); toast('Gelöscht'); return true;
 }
+
+/* ---------- Live-Vorschau ----------
+   RedGifs liefert Bilder auf fremden Seiten nicht aus. Statt das zu umgehen, zeigen die sichtbaren Karten das offizielle Embed.
+   Ohne allow="autoplay" kann es nie mit Ton starten. Es laufen nur wenige gleichzeitig, der Rest wird entladen. */
+const inView = new Set(); let liveT;
+function liveButtons(){ document.querySelectorAll('[data-live]').forEach(b => { b.textContent = UI.live ? 'Vorschau an' : 'Vorschau aus'; b.classList.toggle('on', UI.live); b.setAttribute('aria-pressed', UI.live); }); }
+document.addEventListener('click', e => { if (e.target.closest('[data-live]')) { UI.live = !UI.live; saveUI(); liveButtons(); live(); } });
+const cardSeen = new IntersectionObserver(es => { for (const e of es) e.isIntersecting ? inView.add(e.target) : inView.delete(e.target); liveSoon(); }, {threshold:.25});
+const liveSoon = () => { clearTimeout(liveT); liveT = setTimeout(live, 250); };
+function live(){
+  for (const c of inView) if (!c.isConnected) { inView.delete(c); cardSeen.unobserve(c); }
+  const on = UI.live && $('#player').hidden && !document.hidden, max = innerWidth > 860 ? 12 : 6;
+  const cards = on ? [...inView].filter(c => { const i = c.querySelector('.th img'); return !c.classList.contains('gone') && !(i && i.complete && i.naturalWidth); }).sort((a, b) => a.compareDocumentPosition(b) & 4 ? -1 : 1).slice(0, max) : [];
+  const want = new Set(cards);
+  document.querySelectorAll('.th iframe').forEach(f => { if (!want.has(f.closest('.card'))) f.remove(); });
+  for (const c of cards) {
+    const th = c.querySelector('.th'); if (th.querySelector('iframe')) continue;
+    const f = document.createElement('iframe'); f.src = `https://www.redgifs.com/ifr/${encodeURIComponent(c.dataset.id)}`; f.tabIndex = -1; f.title = 'Vorschau'; f.setAttribute('aria-hidden', 'true');
+    th.insertBefore(f, th.querySelector('.b'));
+  }
+}
+for (const g of ['#grid', '#dg']) new MutationObserver(ms => { for (const m of ms) for (const n of m.addedNodes) if (n.classList?.contains('card')) cardSeen.observe(n); liveSoon(); }).observe($(g), {childList:true});
+document.addEventListener('visibilitychange', liveSoon); liveButtons();
 
 /* ---------- Dialoge ---------- */
 const dlg = $('#dlg');
@@ -478,7 +503,7 @@ const cur = () => byId.get(P.q[P.i]) || preview(P.q[P.i]);   // Vorschau = Treff
 const preview = id => { const s = D.items.get(id); return s ? clean(s) : undefined; };
 function play(q, id){
   if (!q.length) return; P.q = q; P.i = id ? Math.max(0, q.indexOf(id)) : 0;
-  $('#player').hidden = false; document.body.classList.add('lock'); document.body.classList.remove('nav'); history.pushState({player:1}, ''); showClip();
+  $('#player').hidden = false; document.body.classList.add('lock'); document.body.classList.remove('nav'); history.pushState({player:1}, ''); live(); showClip();
 }
 function showClip(){
   const v = cur(); if (!v) return closePlayer();

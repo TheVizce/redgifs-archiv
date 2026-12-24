@@ -5,6 +5,7 @@
 - Sync: Ordner `redgifs-archiv/`, `shards: 16` (nie ändern), `collections: v (array), lists (map)`. `SYNC.changed()` steckt in `write()`.
 - Neue Felder eines Videos müssen in `clean()` ergänzt werden, sonst gehen sie bei Sync und Backup verloren. `siteData()` = nur Angaben von RedGifs.
 - Wiedergabe nur über das offizielle Embed `redgifs.com/ifr/<id>`. Direkte Video-Adressen sind signiert und laufen ab, deshalb nicht speichern. Das Embed ist fremder Ursprung: Ende/Ton/Pause sind nicht auslesbar, „Auto“ rechnet mit der Videolänge.
+- Vorschau: RedGifs liefert Bilder auf fremden Seiten nicht aus (vermutlich Hotlink-Schutz). Nicht umgehen (Referer, Proxy, Skript), sondern `live()`: offizielles Embed in den sichtbaren Karten, höchstens 6 (Handy) bzw. 12 (PC).
 - `seen` wird gesammelt beim Schließen des Players gespeichert, nicht pro Video (sonst zu viele Sync-Uploads).
 - Suche: `api()` → Browserskript (Positivliste `ALLOWED`) oder direktes `fetch`. Treffer liegen in `D.items` und sind erst nach dem Übernehmen im Archiv; `cur()` im Player kann eine Vorschau sein.
 - Nach `apply` immer über `byId.get(id)` arbeiten, nie alte Objekte festhalten.

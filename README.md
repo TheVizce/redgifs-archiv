@@ -6,6 +6,7 @@ Eigenes Archiv für RedGifs-Videos: sammeln, sortieren, abspielen. Adresse: http
 - **Hinzufügen:** Links einfügen (auch viele auf einmal) oder am PC mit dem Tampermonkey-Skript `userscripts/clip-archiv.user.js` direkt auf RedGifs vormerken. Das Skript liefert Vorschaubild, Creator, Tags, Länge und Ton mit.
 - **Ordnen:** Listen, eigene Tags, Sterne, Favoriten, Notizen; mehrere Videos gleichzeitig bearbeiten.
 - **Abspielen:** gefilterte Auswahl der Reihe nach oder zufällig, auf Wunsch automatisch weiter. Tasten: ←/→, F (Favorit), 0–5 (Sterne), Esc.
+- **Vorschau:** sichtbare Karten zeigen das RedGifs-Embed ohne Ton; über „Vorschau an/aus“ abschaltbar (spart Datenvolumen).
 - **Speicher:** IndexedDB `redgifs-archiv`, Abgleich über den gemeinsamen Sync (`tool-daten/redgifs-archiv/`), dazu JSON-Backup.
 
 Gespeichert werden nur Links und Angaben, keine Videos. Löscht RedGifs ein Video, ist es auch hier nicht mehr abspielbar.
