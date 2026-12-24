@@ -338,7 +338,7 @@ function card(v){
   <div class="meta"><b>${esc(label(v))}</b>${v.rating ? `<span style="color:var(--gold)">${v.rating}★</span>` : ''}<button data-a="edit" aria-label="Bearbeiten">⋯</button></div><div class="sub">${esc((names.length ? names : v.tags).join(', ')) || '&nbsp;'}</div></div>`;
 }
 function renderGrid(){
-  if (!byId.size) { $('#grid').style.display = 'block'; $('#grid').innerHTML = `<div class="empty"><h2>Noch keine Videos im Archiv</h2><p>Such auf RedGifs nach Creator oder Thema und übernimm, was dir gefällt. Oder füge kopierte Links ein, auch viele auf einmal.</p><p>Für die Suche brauchst du am PC das <a href="userscripts/clip-archiv.user.js">Tampermonkey-Skript</a>. Damit kannst du Videos auch direkt auf RedGifs vormerken.</p><div class="row"><button class="primary" data-a="disc">RedGifs durchsuchen</button><button data-a="add">Links einfügen</button></div></div>`; return; }
+  if (!byId.size) { $('#grid').style.display = 'block'; $('#grid').innerHTML = `<div class="empty"><h2>Noch keine Videos im Archiv</h2><p>Such auf RedGifs nach Creator oder Thema und übernimm, was dir gefällt. Oder füge kopierte Links ein, auch viele auf einmal.</p><p>Für die Suche brauchst du das <a href="userscripts/clip-archiv.user.js">Browserskript</a> (PC: Tampermonkey, iPhone: Safari mit der App „Userscripts“). Damit kannst du Videos auch direkt auf RedGifs vormerken.</p><div class="row"><button class="primary" data-a="disc">RedGifs durchsuchen</button><button data-a="add">Links einfügen</button></div></div>`; return; }
   $('#grid').style.display = '';
   $('#grid').innerHTML = shown.length ? shown.slice(0, limit).map(card).join('') : '<p class="muted" style="grid-column:1/-1">Kein Video passt zu diesen Filtern.</p>';
 }
@@ -398,16 +398,16 @@ function addDialog(){
 /* fromScript: Vorgemerktes aus dem Browserskript (muss bestätigt werden), sonst Treffer der Suche */
 function importDialog(items, fromScript, done){
   items = items.map(siteData).filter(Boolean);
-  dialog(`<h2>${items.length} ${fromScript ? 'vorgemerkte ' : ''}${items.length === 1 ? 'Video' : 'Videos'}${fromScript ? '' : ' hinzufügen'}</h2><div class="row" style="margin-bottom:8px"><button id="tg">Alle / keine</button><span class="muted" id="cn"></span></div>
+  dialog(`<h2>${items.length} ${fromScript ? (items.length === 1 ? 'vorgemerktes ' : 'vorgemerkte ') : ''}${items.length === 1 ? 'Video' : 'Videos'}${fromScript ? '' : ' hinzufügen'}</h2><div class="row" style="margin-bottom:8px"><button id="tg">Alle / keine</button><span class="muted" id="cn"></span></div>
    <div class="pick">${items.map((v, i) => `<label class="${byId.has(v.id) ? 'old' : ''}"><input type="checkbox" data-i="${i}" checked>${v.thumb ? `<img loading="lazy" alt="" src="${esc(v.thumb)}">` : ''}<div><b>${esc(label(v))}</b> ${byId.has(v.id) ? '<span class="muted">schon im Archiv</span>' : ''}<div class="sub">${esc((v.tags || []).join(', '))}</div></div></label>`).join('')}</div>
    <h4>In Listen</h4>${listChecks(() => false)}<h4>Eigene Tags (mit Komma trennen)</h4><input id="lg" style="width:100%" list="tl">${tagHints()}
    <div class="row foot">${fromScript ? '<button class="danger" id="no">Alle verwerfen</button><button data-x>Später</button>' : '<button data-x>Abbrechen</button>'}<button class="primary" id="ok">Übernehmen</button></div>`);
   const boxes = [...dlg.querySelectorAll('[data-i]')], upd = () => { const n = boxes.filter(b => b.checked).length; $('#cn').textContent = `${n} ausgewählt`; $('#ok').disabled = !n; };
   boxes.forEach(b => b.onchange = upd); upd();
   $('#tg').onclick = () => { const on = !boxes.every(b => b.checked); boxes.forEach(b => b.checked = on); upd(); };
-  const ack = () => fromScript && window.postMessage({rga:'ack', ids: items.map(v => v.id)}, location.origin);
+  const ack = () => { if (!fromScript) return; const done = new Set(items.map(v => v.id)); pend = pend?.filter(x => !done.has(String(x?.id).toLowerCase())); if (!pend?.length) pend = null; window.postMessage({rga:'ack', ids: items.map(v => v.id)}, location.origin); };
   if (fromScript) $('#no').onclick = () => { if (confirm('Alle vorgemerkten Videos verwerfen?')) { ack(); dlg.close(); } };
-  $('#ok').onclick = async () => { $('#ok').disabled = true; if (await addVideos(boxes.filter(b => b.checked).map(b => items[b.dataset.i]), await chosenLists(), splitTags($('#lg').value))) { ack(); dlg.close(); done?.(); } else upd(); };
+  $('#ok').onclick = async () => { $('#ok').disabled = true; const take = boxes.filter(b => b.checked).map(b => items[b.dataset.i]), miss = take.filter(v => !v.user || !v.thumb).map(v => v.id); if (await addVideos(take, await chosenLists(), splitTags($('#lg').value))) { ack(); dlg.close(); done?.(); if (bridge && miss.length) fetchInfos(miss); } else upd(); };
 }
 function editDialog(vs){
   if (!vs.length) return;
@@ -447,7 +447,7 @@ function menuDialog(){
   dialog(`<h2>Menü</h2><div class="menu"><button id="m1">Listen verwalten</button><button id="m2">Backup speichern (JSON)</button><button id="m3">Backup einspielen</button>
    <button id="m4" ${miss.length ? '' : 'disabled'}>Fehlende Infos nachladen (${miss.length})</button></div>
    <h4>Wiedergabe mit „Auto“</h4><div class="row"><label class="row">Durchläufe pro Video <select id="s1">${opts({1:'1',2:'2',3:'3',5:'5'}, UI.loops)}</select></label><label class="row">Wenn Länge unbekannt <select id="s2">${opts({10:'10 s',20:'20 s',30:'30 s',60:'60 s'}, UI.secs)}</select></label></div>
-   <h4>Browserskript</h4><p style="margin:0">${bridge ? `Aktiv (Version ${esc(bridge)}).` : 'Nicht aktiv. <a href="userscripts/clip-archiv.user.js">Skript installieren</a> (braucht Tampermonkey).'}</p>
+   <h4>Browserskript</h4><p style="margin:0">${bridge ? `Aktiv (Version ${esc(bridge)}).` : 'Nicht aktiv. <a href="userscripts/clip-archiv.user.js">Skript installieren</a>. Am PC mit Tampermonkey, am iPhone in Safari mit der kostenlosen App „Userscripts“ (nicht in der Home-Bildschirm-App).'}</p>
    <div class="row foot"><button data-x>Schließen</button></div>`);
   $('#m1').onclick = listsDialog; $('#m2').onclick = backup; $('#m3').onclick = restore; $('#m4').onclick = () => { dlg.close(); fetchInfos(miss); };
   $('#s1').onchange = e => { UI.loops = +e.target.value; saveUI(); }; $('#s2').onchange = e => { UI.secs = +e.target.value; saveUI(); };
@@ -560,7 +560,7 @@ async function rawApi(path){
     if (r.error) throw new Error(r.error); return r;
   }
   let r; try { r = await fetch(url, {headers: token ? {Authorization:'Bearer ' + token} : {}}); }
-  catch { throw new Error('RedGifs lässt sich hier nicht direkt abfragen. Mit dem Browserskript (Menü ⋯) funktioniert die Suche.'); }
+  catch { throw new Error('RedGifs lässt sich hier nicht direkt abfragen. ' + (navigator.standalone ? 'Öffne das Clip-Archiv in Safari, in der Home-Bildschirm-App laufen keine Browserskripte.' : 'Mit dem Browserskript (Menü ⋯) funktioniert die Suche.')); }
   return {status:r.status, j: await r.json().catch(() => null)};
 }
 async function api(path, again){

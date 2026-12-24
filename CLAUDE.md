@@ -8,6 +8,7 @@
 - `seen` wird gesammelt beim Schließen des Players gespeichert, nicht pro Video (sonst zu viele Sync-Uploads).
 - Suche: `api()` → Browserskript (Positivliste `ALLOWED`) oder direktes `fetch`. Treffer liegen in `D.items` und sind erst nach dem Übernehmen im Archiv; `cur()` im Player kann eine Vorschau sein.
 - Nach `apply` immer über `byId.get(id)` arbeiten, nie alte Objekte festhalten.
+- Userscript nur mit `GM.*` (Promises) schreiben, damit es auch in der iPhone-App „Userscripts“ läuft; dort kein `unsafeWindow`, Mitlesen von `fetch` entfällt. RedGifs sperrt direkte Abfragen (CORS, am 24.12.2026 am iPhone bestätigt).
 - Userscript: Übergabe über GM-Speicher (`outbox`) und `postMessage` (`rga: hello/ping/deliver/ack/api/apires`). Bei Änderungen `@version` und `VERSION` erhöhen.
 
 ## Gemeinsame Regeln

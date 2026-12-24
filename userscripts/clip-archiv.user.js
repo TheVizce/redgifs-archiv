@@ -1,16 +1,15 @@
 // ==UserScript==
 // @name         Clip-Archiv für RedGifs
 // @namespace    https://thevizce.github.io/
-// @version      1.0
+// @version      1.1
 // @description  Merkt Videos auf redgifs.com vor und übergibt sie ans eigene Clip-Archiv. Liest nur, ändert nichts am Konto.
 // @author       TheVizce
 // @match        https://www.redgifs.com/*
 // @match        https://thevizce.github.io/redgifs-archiv/*
 // @exclude      https://www.redgifs.com/ifr/*
-// @grant        GM_getValue
-// @grant        GM_setValue
-// @grant        GM_addValueChangeListener
-// @grant        GM_xmlhttpRequest
+// @grant        GM.getValue
+// @grant        GM.setValue
+// @grant        GM.xmlHttpRequest
 // @grant        unsafeWindow
 // @connect      api.redgifs.com
 // @run-at       document-start
@@ -22,10 +21,13 @@
 
 (function () {
   'use strict';
-  const VERSION = '1.0', BOX = 'outbox';
+  const VERSION = '1.1', BOX = 'outbox';
   // Nur diese lesenden Endpunkte werden für das Archiv abgefragt
   const ALLOWED = /^https:\/\/api\.redgifs\.com\/v2\/(auth\/temporary|gifs\/search|gifs\/[a-z0-9]+|gifs|users\/[\w.%-]+\/search|search\/suggest)(\?|$)/;
-  const box = () => { const b = GM_getValue(BOX, {}); return b && typeof b === 'object' ? b : {}; };
+  // Nur GM.* (Promises): läuft in Tampermonkey und in der iPhone-App „Userscripts“
+  let B = {};                       // zuletzt gelesener Stand der Vormerkliste
+  const load = async () => { const b = await GM.getValue(BOX, {}); return (B = b && typeof b === 'object' ? b : {}); };
+  const store = b => { B = b; return GM.setValue(BOX, b); };
 
   /* RedGifs-Datensatz → Felder des Archivs (keine Video-Adressen, die laufen ab) */
   function pack(g) {
@@ -40,24 +42,26 @@
   /* ---------- Im Archiv: Vorgemerktes übergeben, Suche weiterleiten ---------- */
   function archiveSide() {
     const send = m => window.postMessage(m, location.origin);
-    const deliver = () => { const items = Object.values(box()); if (items.length) send({ rga: 'deliver', items }); };
+    let last = '';
+    const deliver = async force => { const items = Object.values(await load()), key = Object.keys(B).sort().join(); if (items.length && (force || key !== last)) send({ rga: 'deliver', items }); last = key; };
     window.addEventListener('message', e => {
       const d = e.data;
       if (e.origin !== location.origin || !d || typeof d !== 'object') return;
-      if (d.rga === 'ping') { send({ rga: 'hello', v: VERSION }); deliver(); }
-      if (d.rga === 'ack' && Array.isArray(d.ids)) { const b = box(); d.ids.forEach(i => delete b[i]); GM_setValue(BOX, b); }
+      if (d.rga === 'ping') { send({ rga: 'hello', v: VERSION }); deliver(true); }
+      if (d.rga === 'ack' && Array.isArray(d.ids)) load().then(b => { d.ids.forEach(i => delete b[i]); last = Object.keys(b).sort().join(); return store(b); });
       if (d.rga === 'api') {
         const reply = m => send(Object.assign({ rga: 'apires', id: d.id }, m));
         if (typeof d.url !== 'string' || !ALLOWED.test(d.url)) return reply({ error: 'Anfrage nicht erlaubt' });
-        GM_xmlhttpRequest({
-          method: 'GET', url: d.url, anonymous: true, timeout: 20000,
+        const p = GM.xmlHttpRequest({
+          method: 'GET', url: d.url, anonymous: true, timeout: 20000, responseType: 'text',
           headers: Object.assign({ Accept: 'application/json' }, typeof d.token === 'string' && d.token ? { Authorization: 'Bearer ' + d.token } : {}),
           onload: r => { let j = null; try { j = JSON.parse(r.responseText); } catch (e) {} reply({ status: r.status, j }); },
           onerror: () => reply({ error: 'RedGifs nicht erreichbar' }), ontimeout: () => reply({ error: 'RedGifs antwortet nicht' })
         });
+        if (p && p.catch) p.catch(() => {});
       }
     });
-    if (typeof GM_addValueChangeListener === 'function') GM_addValueChangeListener(BOX, (n, a, b, remote) => { if (remote) deliver(); });
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') deliver(); });
     send({ rga: 'hello', v: VERSION });
   }
   /* ---------- Auf RedGifs: mitlesen, was die Seite ohnehin lädt ---------- */
@@ -67,6 +71,8 @@
     const see = g => { const p = pack(g); if (p) { known.set(p.id, p); page.set(p.id, Date.now()); } };
     const take = j => { if (!j || typeof j !== 'object') return; if (Array.isArray(j.gifs)) j.gifs.forEach(see); if (j.gif) see(j.gif); };
     const isApi = u => /^https:\/\/api\.redgifs\.com\//.test(String(u));
+    // In der iPhone-App läuft das Skript abgeschottet: Mitlesen geht dort nicht, es bleiben die Links.
+    // Creator, Tags und Vorschaubild holt dann das Archiv beim Übernehmen nach.
     const W = typeof unsafeWindow === 'undefined' ? window : unsafeWindow;
     try {
       const f0 = W.fetch;
@@ -88,14 +94,14 @@
       document.querySelectorAll('a[href*="/watch/"]').forEach(a => { const m = a.getAttribute('href').match(/\/watch\/([a-z0-9]+)/i); if (m) ids.add(m[1].toLowerCase()); });
       return [...ids];
     }
-    function put(ids) { const b = box(); let n = 0; ids.forEach(id => { if (!b[id]) n++; b[id] = known.get(id) || b[id] || { id }; }); GM_setValue(BOX, b); say(n ? n + ' vorgemerkt' : 'Schon vorgemerkt'); }
+    async function put(ids) { const b = await load(); let n = 0; ids.forEach(id => { if (!b[id]) n++; b[id] = known.get(id) || b[id] || { id }; }); await store(b); say(n ? n + ' vorgemerkt' : 'Schon vorgemerkt'); }
 
     let root, msgT;
     const el = s => root.querySelector(s);
     function say(t) { el('#m').textContent = t; clearTimeout(msgT); msgT = setTimeout(() => { el('#m').textContent = ''; }, 3500); draw(); }
     function draw() {
-      const w = watchId(), n = Object.keys(box()).length;
-      el('#one').hidden = !w; el('#one').textContent = w && box()[w] ? 'Dieses Video ✓' : 'Dieses Video vormerken';
+      const w = watchId(), n = Object.keys(B).length;
+      el('#one').hidden = !w; el('#one').textContent = w && B[w] ? 'Dieses Video ✓' : 'Dieses Video vormerken';
       el('#all').hidden = el('#scr').hidden = !!w; el('#all').textContent = 'Alle geladenen vormerken (' + pageIds().length + ')';
       el('#scr').textContent = scrolling ? 'Scrollen anhalten' : 'Bis zum Ende scrollen';
       el('#go').textContent = 'Archiv öffnen (' + n + ' vorgemerkt)'; el('#t').textContent = 'Archiv' + (n ? ' ' + n : '');
@@ -118,7 +124,8 @@
       el('#t').onclick = () => { el('#p').hidden = !el('#p').hidden; draw(); };
       el('#one').onclick = () => put([watchId()]); el('#all').onclick = () => put(pageIds()); el('#scr').onclick = autoScroll;
       el('#go').onclick = () => window.open('https://thevizce.github.io/redgifs-archiv/', '_blank', 'noopener');
-      draw();
+      load().then(draw);
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') load().then(draw); });
       setInterval(() => {
         const now = location.pathname + location.search;
         // Neue Unterseite: nur behalten, was gerade eben (für sie) geladen wurde

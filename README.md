@@ -2,7 +2,7 @@
 
 Eigenes Archiv für RedGifs-Videos: sammeln, sortieren, abspielen. Adresse: https://thevizce.github.io/redgifs-archiv/
 
-- **Suchen:** Reiter „RedGifs durchsuchen“: nach Thema oder Creator, einzelne, mehrere oder alle Videos eines Creators übernehmen. Läuft über das Tampermonkey-Skript (ohne Skript nur, falls RedGifs direkte Abfragen erlaubt).
+- **Suchen:** Reiter „RedGifs durchsuchen“: nach Thema oder Creator, einzelne, mehrere oder alle Videos eines Creators übernehmen. Braucht das Browserskript: am PC Tampermonkey, am iPhone Safari mit der App „Userscripts“ (nicht in der Home-Bildschirm-App). RedGifs sperrt direkte Abfragen.
 - **Hinzufügen:** Links einfügen (auch viele auf einmal) oder am PC mit dem Tampermonkey-Skript `userscripts/clip-archiv.user.js` direkt auf RedGifs vormerken. Das Skript liefert Vorschaubild, Creator, Tags, Länge und Ton mit.
 - **Ordnen:** Listen, eigene Tags, Sterne, Favoriten, Notizen; mehrere Videos gleichzeitig bearbeiten.
 - **Abspielen:** gefilterte Auswahl der Reihe nach oder zufällig, auf Wunsch automatisch weiter. Tasten: ←/→, F (Favorit), 0–5 (Sterne), Esc.
