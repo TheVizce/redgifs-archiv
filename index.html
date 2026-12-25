@@ -840,6 +840,8 @@ async function fetchInfos(ids){
 const ORDERS = {tag:{trending:'Angesagt', top:'Beliebteste', latest:'Neueste'}, user:{new:'Neueste', top:'Beliebteste', oldest:'Älteste'}};
 const D = {on:false, kind:'tag', q:'', order:'', page:0, pages:0, total:0, items:new Map(), ids:[], sel:new Set(), busy:false, run:0, err:'', f:cleanFilter(), open:false, fq:''};
 const found = () => D.ids.filter(id => passes(D.items.get(id), D.f));   // Treffer, die durch den Filter kommen
+const hideHave = () => D.kind === 'user' && !UI.showHave;
+const visible = () => hideHave() ? found().filter(id => !byId.has(id)) : found();   // was als Karte erscheint
 function tab(disc){
   D.on = disc; document.body.classList.toggle('discmode', disc); $('#layout').classList.toggle('disc', disc); $('#disc').hidden = !disc;
   document.querySelectorAll('[data-tab]').forEach(b => b.classList.toggle('on', (b.dataset.tab === 'disc') === disc)); if (disc) drawFound(); else render(); scrollTo(0, 0);
@@ -906,7 +908,15 @@ async function loadPage(count){
 }
 async function more(){
   if (D.busy) return; const run = D.run; D.busy = true; D.err = ''; drawFound();
-  try { if (!await loadPage(80) && run === D.run) D.pages = D.page; } catch (e) { if (run === D.run) D.err = e.message; }
+  try {
+    // Creator: weiterblättern, solange nichts Neues zu sehen ist (alles schon im Archiv oder weggefiltert), höchstens 5 Seiten
+    for (let i = 0; i < 5; i++) {
+      if (i) await sleep(400);
+      if (run !== D.run) return;
+      if (!await loadPage(80)) { if (run === D.run) D.pages = D.page; break; }
+      if (D.kind !== 'user' || visible().length || D.page >= D.pages) break;
+    }
+  } catch (e) { if (run === D.run) D.err = e.message; }
   if (run === D.run) { D.busy = false; drawFound(); }
 }
 /* Alle Videos eines Creators holen. Seitengröße wie bei „Mehr laden“, damit die Seiten zusammenpassen. */
@@ -932,8 +942,8 @@ function drawHead(){
   const n = D.ids.length, fit = found(), fc = filterCount(D.f), have = fit.filter(i => byId.has(i)).length, load = D.busy ? '<span class="muted" role="status">Lädt …</span>' : '';
   if (!D.q) { $('#dh').innerHTML = homeHtml(); return; }
   const news = D.kind === 'news', user = D.kind === 'user', u = user ? D.items.get(D.ids[0])?.user || D.q : '';
-  $('#dh').innerHTML = `${Object.keys(creators).length ? '<button class="chip" data-a="home" style="margin-bottom:10px">← Gemerkte Creator</button>' : ''}<div class="row"><h2>${esc(D.q)}</h2><span class="muted">${n}${D.total > n ? ' von ' + D.total : ''} ${n === 1 && D.total <= 1 ? 'Video' : 'Videos'}${fc ? `, ${fit.length} passend` : ''}${have ? `, ${have} im Archiv` : ''}</span>${D.busy && news ? `<span class="muted" role="status">Lädt … ${D.note || ''}</span>` : load}</div>
-   <div class="row" style="margin-top:8px">${user && n ? keepButton(u, `data-a="keepcr" data-u="${esc(u)}"`) + `<button class="primary" data-a="alladd" ${D.busy ? 'disabled' : ''}>${fc ? 'Alle passenden' : have ? 'Alle fehlenden' : 'Alle ' + (D.total || n)} hinzufügen</button>` : ''}${n || fc ? `<button data-a="filter" class="${fc ? 'on' : ''}" aria-expanded="${D.open}">Filter${fc ? ` (${fc})` : ''}</button>` : ''}${fit.length > have ? '<button data-a="selall">Geladene auswählen</button>' : ''}${news && !D.busy && D.done.length ? '<button data-a="seen">Als gesehen markieren</button>' : ''}</div>${D.err ? `<p style="color:var(--bad)" role="alert">${esc(D.err)}</p>` : !n && !D.busy ? `<p class="muted">${news ? 'Seit der letzten Sichtung gibt es nichts Neues.' : 'Nichts gefunden.'}</p>` : n && !fit.length && !D.busy ? '<p class="muted">Keins der geladenen Videos passt zum Filter.</p>' : ''}`;
+  $('#dh').innerHTML = `${Object.keys(creators).length ? '<button class="chip" data-a="home" style="margin-bottom:10px">← Gemerkte Creator</button>' : ''}<div class="row"><h2>${esc(D.q)}</h2><span class="muted">${n}${D.total > n ? ' von ' + D.total : ''} ${n === 1 && D.total <= 1 ? 'Video' : 'Videos'}${fc ? `, ${fit.length} passend` : ''}${have && !user ? `, ${have} im Archiv` : ''}</span>${D.busy && news ? `<span class="muted" role="status">Lädt … ${D.note || ''}</span>` : load}</div>
+   <div class="row" style="margin-top:8px">${user && n ? keepButton(u, `data-a="keepcr" data-u="${esc(u)}"`) + `<button class="primary" data-a="alladd" ${D.busy ? 'disabled' : ''}>${fc ? 'Alle passenden' : have ? 'Alle fehlenden' : 'Alle ' + (D.total || n)} hinzufügen</button>` : ''}${n || fc ? `<button data-a="filter" class="${fc ? 'on' : ''}" aria-expanded="${D.open}">Filter${fc ? ` (${fc})` : ''}</button>` : ''}${fit.length > have ? '<button data-a="selall">Geladene auswählen</button>' : ''}${news && !D.busy && D.done.length ? '<button data-a="seen">Als gesehen markieren</button>' : ''}</div>${D.err ? `<p style="color:var(--bad)" role="alert">${esc(D.err)}</p>` : !n && !D.busy ? `<p class="muted">${news ? 'Seit der letzten Sichtung gibt es nichts Neues.' : 'Nichts gefunden.'}</p>` : n && !fit.length && !D.busy ? '<p class="muted">Keins der geladenen Videos passt zum Filter.</p>' : ''}${user && have ? `<p class="row" style="margin:10px 0 0"><span class="muted">${hideHave() ? (fit.length === have ? `Alle ${have} geladenen sind schon im Archiv.` : `${have} schon im Archiv, ausgeblendet.`) : `${have} schon im Archiv.`}</span><button class="chip" data-a="have">${hideHave() ? 'Anzeigen' : 'Ausblenden'}</button></p>` : ''}`;
 }
 function drawSel(){ const b = $('#dsel'); b.hidden = !D.sel.size; b.innerHTML = `<b>${D.sel.size} ausgewählt</b><button class="primary" data-a="addsel">Hinzufügen</button><button data-a="clr">Auswahl aufheben</button>`; }
 /* Filterleiste der Suche. Bei gemerkten Creatorn bleibt der Filter gespeichert und gilt auch für „Neue Videos holen“. */
@@ -968,7 +978,7 @@ async function keepFilter(){
   const k = D.q.toLowerCase(), c = D.kind === 'user' && creators[k]; if (!c || JSON.stringify(cleanFilter(c.f)) === JSON.stringify(D.f)) return;
   const {f, ...rest} = c; creators[k] = hasFilter(D.f) ? {...rest, f:D.f} : rest; await saveMetaAll();
 }
-function drawFound(){ const fit = found(), ok = new Set(fit); for (const id of D.sel) if (byId.has(id) || !ok.has(id)) D.sel.delete(id); drawHead(); drawFilter(); drawSel(); $('#dg').innerHTML = fit.map(foundCard).join(''); $('#dm').hidden = !D.q || D.kind === 'news' || D.busy || (D.page >= D.pages && !D.err); $('#dm').textContent = D.err ? 'Noch mal versuchen' : 'Mehr laden'; }
+function drawFound(){ const fit = found(), ok = new Set(fit); for (const id of D.sel) if (byId.has(id) || !ok.has(id)) D.sel.delete(id); drawHead(); drawFilter(); drawSel(); $('#dg').innerHTML = visible().map(foundCard).join(''); $('#dm').hidden = !D.q || D.kind === 'news' || D.busy || (D.page >= D.pages && !D.err); $('#dm').textContent = D.err ? 'Noch mal versuchen' : 'Mehr laden'; }
 $('#dm').onclick = more;
 $('#disc').addEventListener('click', async e => {
   const b = e.target.closest('[data-a]'); if (!b) return; const a = b.dataset.a, c = b.closest('.card'), id = c?.dataset.id;
@@ -981,7 +991,8 @@ $('#disc').addEventListener('click', async e => {
   if (a === 'selall') { found().forEach(i => byId.has(i) || D.sel.add(i)); drawFound(); }
   if (a === 'clr') { D.sel.clear(); drawFound(); }
   if (a === 'addsel') importDialog([...D.sel].map(i => D.items.get(i)), false, foundAdded);
-  if (a === 'open') play(found(), id);
+  if (a === 'open') { const l = visible(); play(l.includes(id) ? l : [id, ...l], id); }
+  if (a === 'have') { UI.showHave = !UI.showHave; saveUI(); drawFound(); }
   if (a === 'filter') { D.open = !D.open; drawHead(); drawFilter(); }
   if (a === 'who' && D.items.get(id).user) searchUser(D.items.get(id).user);
   if (a === 'tick') { D.sel.has(id) ? D.sel.delete(id) : D.sel.add(id); c.outerHTML = foundCard(id); drawSel(); }
