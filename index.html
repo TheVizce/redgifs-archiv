@@ -112,6 +112,9 @@ dialog textarea{width:100%;resize:vertical}
 .crs .row{flex-wrap:nowrap}
 .cr{flex:1;min-width:0;display:flex;justify-content:space-between;gap:10px;padding:10px 12px}
 .cr b{overflow:hidden;text-overflow:ellipsis}
+#dfl{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:12px}
+#dfl .chip.not{border-color:var(--bad);color:var(--bad);text-decoration:line-through}
+#dfl label{display:flex;gap:8px;align-items:center}
 .tick{position:absolute;top:4px;left:4px;width:38px;height:38px;padding:0;border-radius:50%;background:rgba(0,0,0,.6);border:2px solid rgba(255,255,255,.65);color:transparent;font-weight:700}
 .tick.on{background:var(--accent);border-color:var(--accent);color:var(--ink)}
 .meta .who{flex:1;background:none;border:0;padding:0;height:auto;text-align:left;font-weight:600;overflow:hidden;text-overflow:ellipsis}
@@ -148,7 +151,7 @@ dialog textarea{width:100%;resize:vertical}
   <div class="arch"><div id="bar"></div><div id="bulk" class="row" hidden></div><div id="grid"></div><div id="end"></div></div>
   <section id="disc" hidden>
    <form id="df" class="row"><select id="dk" aria-label="Suchen nach"><option value="tag">Thema</option><option value="user">Creator</option></select><input id="dq" type="search" list="ds" autocomplete="off" autocapitalize="off" aria-label="Suchbegriff"><datalist id="ds"></datalist><select id="do" aria-label="Reihenfolge"></select><button class="primary">Suchen</button><button type="button" data-live></button></form>
-   <div id="dh"></div><div id="dsel" class="row" hidden></div><div id="dg" class="grid"></div><p style="text-align:center"><button id="dm" hidden>Mehr laden</button></p>
+   <div id="dh"></div><div id="dfl" hidden></div><div id="dsel" class="row" hidden></div><div id="dg" class="grid"></div><p style="text-align:center"><button id="dm" hidden>Mehr laden</button></p>
   </section></main>
 </div>
 <div id="player" hidden>
@@ -264,7 +267,19 @@ function parseLinks(text){
 const norm = x => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
 const cleanMap = (m, fn) => { const o = {}; if (m && typeof m === 'object') for (const [k, x] of Object.entries(m)) { const y = k !== '__proto__' && x && typeof x === 'object' && fn(x, k); if (y) o[k] = y; } return o; };
 const cleanPersons = m => cleanMap(m, (x, k) => /^[\w-]+$/.test(k) && typeof x.name === 'string' && x.name.trim() && {name:x.name.trim(), alt:strs(x.alt), accounts:uniq(strs(x.accounts).map(a => a.toLowerCase())), org:typeof x.org === 'string' ? x.org : ''});
-const cleanCreators = m => cleanMap(m, (x, k) => k === k.toLowerCase() && {name:typeof x.name === 'string' && x.name ? x.name : k, at:num(x.at), seen:num(x.seen)});
+/* Filter für Suchtreffer: not = keiner dieser Tags, only = mindestens einer, untagged = Videos ohne Tags auslassen. Tags klein geschrieben. */
+const cleanFilter = f => ({not:strs(f?.not), only:strs(f?.only), untagged:!!f?.untagged, audio:['0','1'].includes(f?.audio) ? f.audio : '', len:['s','m','x'].includes(f?.len) ? f.len : ''});
+const filterCount = f => f.not.length + f.only.length + !!f.untagged + !!f.audio + !!f.len;
+const hasFilter = f => filterCount(f) > 0;
+const lenOf = v => !v.dur ? '' : v.dur < 15 ? 's' : v.dur <= 40 ? 'm' : 'x';
+function passes(v, f){
+  const t = (v.tags || []).map(x => x.toLowerCase());
+  if (f.untagged && !t.length) return false;
+  if (f.not.some(x => t.includes(x)) || (f.only.length && !f.only.some(x => t.includes(x)))) return false;
+  if (f.audio && (typeof v.audio !== 'boolean' || (v.audio ? '1' : '0') !== f.audio)) return false;
+  return !f.len || lenOf(v) === f.len;
+}
+const cleanCreators = m => cleanMap(m, (x, k) => k === k.toLowerCase() && {name:typeof x.name === 'string' && x.name ? x.name : k, at:num(x.at), seen:num(x.seen), ...(hasFilter(cleanFilter(x.f)) ? {f:cleanFilter(x.f)} : {})});
 const cleanSkip = m => cleanMap(m, () => ({n:1}));
 const sortedPersons = () => Object.entries(persons).sort((a, b) => cmp(a[1].name, b[1].name));
 let acct = new Map();            // Account → Personen-IDs, aus persons abgeleitet
@@ -342,7 +357,7 @@ function match(v, words){
   if (v.rating < F.rating) return false;
   if (F.shape && (!v.w || (v.w > v.h ? 'l' : 'p') !== F.shape)) return false;
   if (F.audio && (typeof v.audio !== 'boolean' || (v.audio ? '1' : '0') !== F.audio)) return false;
-  if (F.len) { if (!v.dur) return false; const l = v.dur < 15 ? 's' : v.dur <= 40 ? 'm' : 'x'; if (l !== F.len) return false; }
+  if (F.len && lenOf(v) !== F.len) return false;
   for (const [m, has] of [[F.pers, x => ps.includes(x)], [F.lists, x => v.lists.includes(x)], [F.my, x => v.my.includes(x)], [F.tags, x => tagsOf(v).includes(x)]])
     for (const [k, want] of m) if (has(k) !== want) return false;
   let any = false, hit = false;
@@ -823,7 +838,8 @@ async function fetchInfos(ids){
 
 /* ---------- RedGifs durchsuchen ---------- */
 const ORDERS = {tag:{trending:'Angesagt', top:'Beliebteste', latest:'Neueste'}, user:{new:'Neueste', top:'Beliebteste', oldest:'Älteste'}};
-const D = {on:false, kind:'tag', q:'', order:'', page:0, pages:0, total:0, items:new Map(), ids:[], sel:new Set(), busy:false, run:0, err:''};
+const D = {on:false, kind:'tag', q:'', order:'', page:0, pages:0, total:0, items:new Map(), ids:[], sel:new Set(), busy:false, run:0, err:'', f:cleanFilter(), open:false, fq:''};
+const found = () => D.ids.filter(id => passes(D.items.get(id), D.f));   // Treffer, die durch den Filter kommen
 function tab(disc){
   D.on = disc; document.body.classList.toggle('discmode', disc); $('#layout').classList.toggle('disc', disc); $('#disc').hidden = !disc;
   document.querySelectorAll('[data-tab]').forEach(b => b.classList.toggle('on', (b.dataset.tab === 'disc') === disc)); if (disc) drawFound(); else render(); scrollTo(0, 0);
@@ -838,6 +854,7 @@ function startSearch(){
   const kind = $('#dk').value; let q = $('#dq').value.trim();
   if (kind === 'user') q = (q.match(/redgifs\.com\/users\/([^/?#\s]+)/i)?.[1] || q).replace(/^@/, '');
   if (!q) return creatorHome();
+  if (kind !== D.kind || q.toLowerCase() !== D.q.toLowerCase()) { D.f = cleanFilter(kind === 'user' ? creators[q.toLowerCase()]?.f : null); D.fq = ''; }   // andere Reihenfolge: Filter behalten
   $('#dq').blur(); Object.assign(D, {kind, q, order:$('#do').value, page:0, pages:0, total:0, ids:[], busy:false, err:''}); D.run++; D.items = new Map(); D.sel.clear(); more();
 }
 /* ---------- Gemerkte Creator ---------- */
@@ -848,11 +865,11 @@ async function toggleCreator(u){
   if (await saveMetaAll()) toast(creators[k] ? `„${u}“ gemerkt` : `„${u}“ nicht mehr gemerkt`);
 }
 const keepButton = (u, attr) => `<button ${attr} class="${kept(u) ? 'on' : ''}" aria-pressed="${kept(u)}">${kept(u) ? '★ Gemerkt' : '☆ Creator merken'}</button>`;
-function creatorHome(){ D.run++; Object.assign(D, {q:'', page:0, pages:0, total:0, ids:[], busy:false, err:'', items:new Map()}); D.sel.clear(); $('#dq').value = ''; drawFound(); scrollTo(0, 0); }
+function creatorHome(){ D.run++; Object.assign(D, {q:'', kind:'', f:cleanFilter(), fq:'', page:0, pages:0, total:0, ids:[], busy:false, err:'', items:new Map()}); D.sel.clear(); $('#dq').value = ''; drawFound(); scrollTo(0, 0); }
 function homeHtml(){
   const l = Object.entries(creators).sort((a, b) => cmp(a[1].name, b[1].name)), n = counts(v => [(v.user || '').toLowerCase()]);
   if (!l.length) return '<p class="muted">Such nach einem Thema oder einem Creator. Tippe bei einem Treffer auf den Namen, um alle Videos dieses Creators zu sehen. Mit „☆ Creator merken“ landet er hier, damit du neue Videos schnell nachholen kannst.</p>';
-  return `<div class="row" style="margin-bottom:10px"><h2>Gemerkte Creator</h2><button class="primary" data-a="news">Neue Videos holen</button></div><div class="crs">${l.map(([k, x]) => `<div class="row"><button class="cr" data-a="cr" data-u="${esc(x.name)}"><b>${esc(x.name)}</b><span class="muted">${n.get(k) || 0} im Archiv</span></button><button data-a="uncr" data-u="${esc(x.name)}" class="on" aria-label="${esc(x.name)} nicht mehr merken">★</button></div>`).join('')}</div>`;
+  return `<div class="row" style="margin-bottom:10px"><h2>Gemerkte Creator</h2><button class="primary" data-a="news">Neue Videos holen</button></div><div class="crs">${l.map(([k, x]) => `<div class="row"><button class="cr" data-a="cr" data-u="${esc(x.name)}"><b>${esc(x.name)}</b><span class="muted">${x.f ? 'Filter, ' : ''}${n.get(k) || 0} im Archiv</span></button><button data-a="uncr" data-u="${esc(x.name)}" class="on" aria-label="${esc(x.name)} nicht mehr merken">★</button></div>`).join('')}</div>`;
 }
 /* Neue Videos aller gemerkten Creator seit der letzten Sichtung. Der Zeitpunkt rückt erst mit „Als gesehen markieren“ weiter. */
 async function loadNews(){
@@ -864,7 +881,7 @@ async function loadNews(){
         const r = await api(`users/${encodeURIComponent(x.name.toLowerCase())}/search?order=new&count=80&page=${page}&type=g`); if (run !== D.run) return;
         if (!Array.isArray(r.j?.gifs)) throw new Error(String(r.status));
         let older = false;
-        for (const g of r.j.gifs) { const s = pack(g); if (!s) continue; if ((s.created || 0) * 1000 <= x.seen) { older = true; continue; } if (!byId.has(s.id) && !D.items.has(s.id)) { D.items.set(s.id, s); D.ids.push(s.id); } }
+        for (const g of r.j.gifs) { const s = pack(g); if (!s) continue; if ((s.created || 0) * 1000 <= x.seen) { older = true; continue; } if (!byId.has(s.id) && !D.items.has(s.id) && (!x.f || passes(s, x.f))) { D.items.set(s.id, s); D.ids.push(s.id); } }
         if (older || !r.j.gifs.length || page >= num(r.j.pages)) break; await sleep(400);
       }
       D.done.push(x.name.toLowerCase());
@@ -894,13 +911,14 @@ async function more(){
 }
 /* Alle Videos eines Creators holen. Seitengröße wie bei „Mehr laden“, damit die Seiten zusammenpassen. */
 const ALL_MAX = 3000;
-async function addAll(){
+async function addAll(onlyLoad){
   if (D.busy) return; const run = D.run; D.busy = true; D.err = ''; drawFound();
   try { while (D.page < D.pages && D.ids.length < ALL_MAX) { if (!await loadPage(80)) break; drawHead(); await sleep(400); } } catch (e) { if (run === D.run) D.err = e.message; }
   if (run !== D.run) return; D.busy = false; drawFound();
   if (D.err) return;
-  const missing = [...D.items.values()].filter(v => !byId.has(v.id));
-  if (!missing.length) toast('Alle Videos sind schon im Archiv'); else if (D.on && $('#player').hidden) importDialog(missing, false, foundAdded);
+  if (onlyLoad === true) return toast(`${D.ids.length} Videos geladen`);
+  const missing = found().filter(id => !byId.has(id)).map(id => D.items.get(id));
+  if (!missing.length) toast(hasFilter(D.f) ? 'Kein weiteres Video passt zum Filter' : 'Alle Videos sind schon im Archiv'); else if (D.on && $('#player').hidden) importDialog(missing, false, foundAdded);
   if (D.page < D.pages) toast(`Bei ${ALL_MAX} Videos angehalten, der Creator hat noch mehr.`);
 }
 function foundAdded(){ D.sel.clear(); drawFound(); }
@@ -911,14 +929,46 @@ function foundCard(id){
   <div class="meta"><button class="who" data-a="who" title="Alle Videos dieses Creators">${esc(label(v))}</button>${have ? '<span class="muted">✓ im Archiv</span>' : '<button data-a="plus" aria-label="Hinzufügen">＋</button>'}</div><div class="sub">${esc(tagsOf(v).join(', ')) || '&nbsp;'}</div></div>`;
 }
 function drawHead(){
-  const n = D.ids.length, have = D.ids.filter(i => byId.has(i)).length, load = D.busy ? '<span class="muted" role="status">Lädt …</span>' : '';
+  const n = D.ids.length, fit = found(), fc = filterCount(D.f), have = fit.filter(i => byId.has(i)).length, load = D.busy ? '<span class="muted" role="status">Lädt …</span>' : '';
   if (!D.q) { $('#dh').innerHTML = homeHtml(); return; }
   const news = D.kind === 'news', user = D.kind === 'user', u = user ? D.items.get(D.ids[0])?.user || D.q : '';
-  $('#dh').innerHTML = `${Object.keys(creators).length ? '<button class="chip" data-a="home" style="margin-bottom:10px">← Gemerkte Creator</button>' : ''}<div class="row"><h2>${esc(D.q)}</h2><span class="muted">${n}${D.total > n ? ' von ' + D.total : ''} ${n === 1 && D.total <= 1 ? 'Video' : 'Videos'}${have ? `, ${have} im Archiv` : ''}</span>${D.busy && news ? `<span class="muted" role="status">Lädt … ${D.note || ''}</span>` : load}</div>
-   <div class="row" style="margin-top:8px">${user && n ? keepButton(u, `data-a="keepcr" data-u="${esc(u)}"`) + `<button class="primary" data-a="alladd" ${D.busy ? 'disabled' : ''}>${have ? 'Alle fehlenden' : 'Alle ' + (D.total || n)} hinzufügen</button>` : ''}${n > have ? '<button data-a="selall">Geladene auswählen</button>' : ''}${news && !D.busy && D.done.length ? '<button data-a="seen">Als gesehen markieren</button>' : ''}</div>${D.err ? `<p style="color:var(--bad)" role="alert">${esc(D.err)}</p>` : !n && !D.busy ? `<p class="muted">${news ? 'Seit der letzten Sichtung gibt es nichts Neues.' : 'Nichts gefunden.'}</p>` : ''}`;
+  $('#dh').innerHTML = `${Object.keys(creators).length ? '<button class="chip" data-a="home" style="margin-bottom:10px">← Gemerkte Creator</button>' : ''}<div class="row"><h2>${esc(D.q)}</h2><span class="muted">${n}${D.total > n ? ' von ' + D.total : ''} ${n === 1 && D.total <= 1 ? 'Video' : 'Videos'}${fc ? `, ${fit.length} passend` : ''}${have ? `, ${have} im Archiv` : ''}</span>${D.busy && news ? `<span class="muted" role="status">Lädt … ${D.note || ''}</span>` : load}</div>
+   <div class="row" style="margin-top:8px">${user && n ? keepButton(u, `data-a="keepcr" data-u="${esc(u)}"`) + `<button class="primary" data-a="alladd" ${D.busy ? 'disabled' : ''}>${fc ? 'Alle passenden' : have ? 'Alle fehlenden' : 'Alle ' + (D.total || n)} hinzufügen</button>` : ''}${n || fc ? `<button data-a="filter" class="${fc ? 'on' : ''}" aria-expanded="${D.open}">Filter${fc ? ` (${fc})` : ''}</button>` : ''}${fit.length > have ? '<button data-a="selall">Geladene auswählen</button>' : ''}${news && !D.busy && D.done.length ? '<button data-a="seen">Als gesehen markieren</button>' : ''}</div>${D.err ? `<p style="color:var(--bad)" role="alert">${esc(D.err)}</p>` : !n && !D.busy ? `<p class="muted">${news ? 'Seit der letzten Sichtung gibt es nichts Neues.' : 'Nichts gefunden.'}</p>` : n && !fit.length && !D.busy ? '<p class="muted">Keins der geladenen Videos passt zum Filter.</p>' : ''}`;
 }
 function drawSel(){ const b = $('#dsel'); b.hidden = !D.sel.size; b.innerHTML = `<b>${D.sel.size} ausgewählt</b><button class="primary" data-a="addsel">Hinzufügen</button><button data-a="clr">Auswahl aufheben</button>`; }
-function drawFound(){ for (const id of D.sel) if (byId.has(id)) D.sel.delete(id); drawHead(); drawSel(); $('#dg').innerHTML = D.ids.map(foundCard).join(''); $('#dm').hidden = !D.q || D.kind === 'news' || D.busy || (D.page >= D.pages && !D.err); $('#dm').textContent = D.err ? 'Noch mal versuchen' : 'Mehr laden'; }
+/* Filterleiste der Suche. Bei gemerkten Creatorn bleibt der Filter gespeichert und gilt auch für „Neue Videos holen“. */
+let chipTags = [];
+function drawFilter(){
+  const box = $('#dfl'); box.hidden = !D.open || !D.q || !(D.ids.length || hasFilter(D.f)); if (box.hidden) { box.innerHTML = ''; return; }
+  const kc = D.kind === 'user' && kept(D.q), more = D.kind === 'user' && D.page < D.pages;
+  box.innerHTML = `<label><input type="checkbox" id="f1" ${D.f.untagged ? 'checked' : ''}>Videos ohne Tags auslassen</label>
+   <div class="row" style="margin-top:10px"><select id="f2" aria-label="Ton">${opts({'':'Mit und ohne Ton',1:'Mit Ton',0:'Ohne Ton'}, D.f.audio)}</select><select id="f3" aria-label="Länge">${opts({'':'Jede Länge',s:'Unter 15 s',m:'15 bis 40 s',x:'Über 40 s'}, D.f.len)}</select></div>
+   <form id="ff" class="row" style="margin-top:10px"><input id="f4" type="search" placeholder="Tag suchen oder ausschließen" aria-label="Tag suchen oder ausschließen" autocapitalize="off" autocomplete="off" enterkeyhint="done" style="flex:1" value="${esc(D.fq)}"><button>Ausschließen</button></form>
+   <div class="row" id="f5" style="margin-top:10px;gap:6px"></div>
+   <p class="sub" style="white-space:normal;margin:10px 0 0">Tag antippen: ausschließen. Noch mal: nur Videos mit diesem Tag. Drittes Mal: aus.${kc ? ' Der Filter ist für diesen Creator gespeichert.' : D.kind === 'user' ? ' Merkst du den Creator, bleibt der Filter gespeichert.' : ''}</p>
+   <div class="row" style="margin-top:10px">${more ? `<button id="f6" ${D.busy ? 'disabled' : ''}>Alle Videos laden, um alle Tags zu sehen</button>` : ''}${hasFilter(D.f) ? '<button id="f7">Filter zurücksetzen</button>' : ''}</div>`;
+  drawChips();
+  $('#f1').onchange = e => setFilter({untagged:e.target.checked}); $('#f2').onchange = e => setFilter({audio:e.target.value}); $('#f3').onchange = e => setFilter({len:e.target.value});
+  $('#f4').oninput = e => { D.fq = e.target.value; drawChips(); };
+  $('#ff').onsubmit = e => { e.preventDefault(); const t = splitTags(D.fq).map(x => x.toLowerCase()); if (!t.length) return; D.fq = ''; setFilter({not:uniq([...D.f.not, ...t]), only:D.f.only.filter(x => !t.includes(x))}); };
+  $('#f5').onclick = e => { const b = e.target.closest('[data-c]'); if (!b) return; const t = chipTags[b.dataset.c].toLowerCase(), {not, only} = D.f;
+    setFilter(not.includes(t) ? {not:not.filter(x => x !== t), only:[...only, t]} : only.includes(t) ? {only:only.filter(x => x !== t)} : {not:[...not, t]}); };
+  if (more) $('#f6').onclick = () => addAll(true);
+  if (hasFilter(D.f)) $('#f7').onclick = () => setFilter(cleanFilter());
+}
+function drawChips(){
+  const c = new Map(), nm = new Map(), q = D.fq.trim().toLowerCase(), st = t => D.f.not.includes(t) ? 'not' : D.f.only.includes(t) ? 'on' : '';
+  for (const id of D.ids) for (const x of tagsOf(D.items.get(id))) { const t = x.toLowerCase(); c.set(t, (c.get(t) || 0) + 1); nm.set(t, x); }
+  for (const t of [...D.f.not, ...D.f.only]) if (!c.has(t)) { c.set(t, 0); nm.set(t, t); }
+  const l = [...c].filter(([t]) => st(t) || t.includes(q)).sort((a, b) => !!st(b[0]) - !!st(a[0]) || b[1] - a[1] || cmp(a[0], b[0])), top = l.slice(0, 40); chipTags = top.map(([t]) => nm.get(t));
+  $('#f5').innerHTML = top.map(([t, n], i) => `<button type="button" class="chip ${st(t)}" data-c="${i}" aria-label="${esc(nm.get(t))}${st(t) === 'not' ? ', ausgeschlossen' : st(t) ? ', nur diese' : ''}">${esc(nm.get(t))} <span class="muted">${n}</span></button>`).join('') + (l.length > 40 ? `<span class="sub">${l.length - 40} weitere über die Suche</span>` : '');
+}
+function setFilter(x){ D.f = cleanFilter({...D.f, ...x}); keepFilter(); drawFound(); }
+async function keepFilter(){
+  const k = D.q.toLowerCase(), c = D.kind === 'user' && creators[k]; if (!c || JSON.stringify(cleanFilter(c.f)) === JSON.stringify(D.f)) return;
+  const {f, ...rest} = c; creators[k] = hasFilter(D.f) ? {...rest, f:D.f} : rest; await saveMetaAll();
+}
+function drawFound(){ const fit = found(), ok = new Set(fit); for (const id of D.sel) if (byId.has(id) || !ok.has(id)) D.sel.delete(id); drawHead(); drawFilter(); drawSel(); $('#dg').innerHTML = fit.map(foundCard).join(''); $('#dm').hidden = !D.q || D.kind === 'news' || D.busy || (D.page >= D.pages && !D.err); $('#dm').textContent = D.err ? 'Noch mal versuchen' : 'Mehr laden'; }
 $('#dm').onclick = more;
 $('#disc').addEventListener('click', async e => {
   const b = e.target.closest('[data-a]'); if (!b) return; const a = b.dataset.a, c = b.closest('.card'), id = c?.dataset.id;
@@ -927,11 +977,12 @@ $('#disc').addEventListener('click', async e => {
   if (a === 'news') loadNews();
   if (a === 'seen') markSeen();
   if (a === 'cr') searchUser(b.dataset.u);
-  if (a === 'uncr' || a === 'keepcr') { await toggleCreator(b.dataset.u); drawHead(); }
-  if (a === 'selall') { D.ids.forEach(i => byId.has(i) || D.sel.add(i)); drawFound(); }
+  if (a === 'uncr' || a === 'keepcr') { await toggleCreator(b.dataset.u); if (a === 'keepcr') await keepFilter(); drawHead(); drawFilter(); }
+  if (a === 'selall') { found().forEach(i => byId.has(i) || D.sel.add(i)); drawFound(); }
   if (a === 'clr') { D.sel.clear(); drawFound(); }
   if (a === 'addsel') importDialog([...D.sel].map(i => D.items.get(i)), false, foundAdded);
-  if (a === 'open') play(D.ids.slice(), id);
+  if (a === 'open') play(found(), id);
+  if (a === 'filter') { D.open = !D.open; drawHead(); drawFilter(); }
   if (a === 'who' && D.items.get(id).user) searchUser(D.items.get(id).user);
   if (a === 'tick') { D.sel.has(id) ? D.sel.delete(id) : D.sel.add(id); c.outerHTML = foundCard(id); drawSel(); }
   if (a === 'plus') { b.disabled = true; if (await addVideos([D.items.get(id)], [], [])) { D.sel.delete(id); c.outerHTML = foundCard(id); drawHead(); drawSel(); } else b.disabled = false; }
